@@ -957,6 +957,29 @@ describe('PackageManager', () => {
     });
   });
 
+  describe('missingBinaryError', () => {
+    it('should not run the binary until a command needs it', async () => {
+      const pm = new PackageManager(host, '/tmp', descriptor, {
+        missingBinaryError: new Error('Not installed'),
+      });
+      expect(runCommandSpy).not.toHaveBeenCalled();
+
+      expect(await pm.getVersion()).toBe('1.2.3');
+      expect(await pm.getVersion()).toBe('1.2.3');
+      expect(runCommandSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('should throw missingBinaryError when the binary is not installed', async () => {
+      const error = new Error('Not installed');
+      const pm = new PackageManager(host, '/tmp', descriptor, { missingBinaryError: error });
+      runCommandSpy.and.rejectWith(new Error('spawn npm ENOENT'));
+
+      await expectAsync(pm.getVersion()).toBeRejectedWith(error);
+      await expectAsync(pm.install()).toBeRejectedWith(error);
+      expect(runCommandSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('getMinimumReleaseAge', () => {
     it('should return 0 when the package manager descriptor does not support getReleaseAgeConfigCommand', async () => {
       const pm = new PackageManager(host, '/tmp', SUPPORTED_PACKAGE_MANAGERS['bun']);

@@ -78,6 +78,12 @@ export interface PackageManagerOptions {
    * If provided, this error will be thrown when attempting to execute any command.
    */
   initializationError?: Error;
+
+  /**
+   * If provided, the binary is verified the first time a command needs it,
+   * and this error is thrown when it is not installed.
+   */
+  missingBinaryError?: Error;
 }
 
 /**
@@ -94,6 +100,7 @@ export class PackageManager {
   readonly #initializationError?: Error;
   #dependencyCache: Map<string, InstalledPackage> | null = null;
   #version: string | undefined;
+  #binaryCheck: Promise<void> | undefined;
   #minimumReleaseAge: Promise<number> | undefined;
   #activeTasks = 0;
   readonly #pendingTasks: (() => void)[] = [];
@@ -136,6 +143,28 @@ export class PackageManager {
     if (this.#initializationError) {
       throw this.#initializationError;
     }
+  }
+
+  /**
+   * Verifies once that the binary is installed, when `missingBinaryError` is set.
+   * The output of the version command is kept, so `getVersion` does not run it again.
+   */
+  #checkBinary(): Promise<void> {
+    const error = this.options.missingBinaryError;
+    if (!error || this.#version) {
+      return Promise.resolve();
+    }
+
+    return (this.#binaryCheck ??= this.host
+      .runCommand(this.descriptor.binary, this.descriptor.versionCommand, { cwd: this.cwd })
+      .then(
+        ({ stdout }) => {
+          this.#version = stdout.trim();
+        },
+        () => {
+          throw error;
+        },
+      ));
   }
 
   /**
@@ -206,6 +235,7 @@ export class PackageManager {
   ): Promise<{ stdout: string; stderr: string }> {
     return this.#runWithThrottle(async () => {
       this.ensureInstalled();
+      await this.#checkBinary();
 
       const { registry, cwd, ...runOptions } = options;
       const finalArgs = [...args];
@@ -450,6 +480,12 @@ export class PackageManager {
    * Gets the version of the package manager binary.
    */
   async getVersion(): Promise<string> {
+    if (this.#version) {
+      return this.#version;
+    }
+
+    this.ensureInstalled();
+    await this.#checkBinary();
     if (this.#version) {
       return this.#version;
     }

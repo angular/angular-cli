@@ -136,8 +136,7 @@ export async function createPackageManager(options: {
   const host = NodeJS_HOST;
 
   const result = await determinePackageManager(host, cwd, configuredPackageManager, logger, dryRun);
-  const { name, source } = result;
-  let { version } = result;
+  const { name, source, version } = result;
 
   const descriptor = SUPPORTED_PACKAGE_MANAGERS[name];
   if (!descriptor) {
@@ -145,22 +144,19 @@ export async function createPackageManager(options: {
   }
 
   // Do not verify if the package manager is installed during a dry run.
-  let initializationError: Error | undefined;
+  // Otherwise it is verified on first use, so commands that do not run it do not wait for it.
+  let missingBinaryError: Error | undefined;
   if (!dryRun && !version) {
-    try {
-      version = await getPackageManagerVersion(host, cwd, name, logger);
-    } catch {
-      if (source === 'default') {
-        initializationError = new Error(
-          `'${DEFAULT_PACKAGE_MANAGER}' was selected as the default package manager, but it is not installed or` +
-            ` cannot be found in the PATH. Please install '${DEFAULT_PACKAGE_MANAGER}' to continue.`,
-        );
-      } else {
-        initializationError = new Error(
-          `The project is configured to use '${name}', but it is not installed or cannot be` +
-            ` found in the PATH. Please install '${name}' to continue.`,
-        );
-      }
+    if (source === 'default') {
+      missingBinaryError = new Error(
+        `'${DEFAULT_PACKAGE_MANAGER}' was selected as the default package manager, but it is not installed or` +
+          ` cannot be found in the PATH. Please install '${DEFAULT_PACKAGE_MANAGER}' to continue.`,
+      );
+    } else {
+      missingBinaryError = new Error(
+        `The project is configured to use '${name}', but it is not installed or cannot be` +
+          ` found in the PATH. Please install '${name}' to continue.`,
+      );
     }
   }
 
@@ -169,7 +165,7 @@ export async function createPackageManager(options: {
     logger,
     tempDirectory,
     version,
-    initializationError,
+    missingBinaryError,
   });
 
   logger?.debug(`Successfully created PackageManager for '${name}'.`);
