@@ -486,12 +486,10 @@ export class PackageManager {
 
     this.ensureInstalled();
     await this.#checkBinary();
-    if (this.#version) {
-      return this.#version;
+    if (!this.#version) {
+      const { stdout } = await this.#run(this.descriptor.versionCommand);
+      this.#version = stdout.trim();
     }
-
-    const { stdout } = await this.#run(this.descriptor.versionCommand);
-    this.#version = stdout.trim();
 
     if (!valid(this.#version)) {
       throw new Error(`Invalid semver version for ${this.name}: "${this.#version}"`);

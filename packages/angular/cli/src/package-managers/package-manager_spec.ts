@@ -978,6 +978,15 @@ describe('PackageManager', () => {
       await expectAsync(pm.install()).toBeRejectedWith(error);
       expect(runCommandSpy).toHaveBeenCalledTimes(1);
     });
+
+    it('should validate the version read by the binary check', async () => {
+      const pm = new PackageManager(host, '/tmp', descriptor, {
+        missingBinaryError: new Error('Not installed'),
+      });
+      runCommandSpy.and.resolveTo({ stdout: 'not-a-version', stderr: '' });
+
+      await expectAsync(pm.getVersion()).toBeRejectedWithError(/Invalid semver version/);
+    });
   });
 
   describe('getMinimumReleaseAge', () => {
