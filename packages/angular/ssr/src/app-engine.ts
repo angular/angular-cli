@@ -42,6 +42,26 @@ export interface AngularAppEngineOptions {
    * @default false
    */
   trustProxyHeaders?: boolean | readonly string[];
+
+  /**
+   * Path prefixes that Angular never handles, such as the path of an API that another server
+   * serves. A request whose path starts with one of them, or whose path within the application
+   * does, is left to the next handler, which must answer it: `handle` resolves to `null` without
+   * rendering, even when a catch-all route would match.
+   *
+   * @remarks
+   * A relative URL that the application requests while it is rendered on the server is resolved
+   * against its base href. When the request that is rendered reached the server directly, the
+   * request for the relative URL reaches this server too, instead of the server that serves the
+   * path behind a reverse proxy. The path within the application is the path without the base
+   * href and the locale. A document without a `<base>` element resolves relative URLs against the
+   * path of the page, which a prefix cannot match, so request the API with URLs that start with
+   * `/` in that case.
+   *
+   * @example `['/api']` leaves `/api`, `/api/users` and, under the locale `en`, `/en/api/users`
+   * to the next handler, but not `/apiary` or `/docs/api`.
+   */
+  excludedPathPrefixes?: readonly string[];
 }
 
 /**
@@ -104,6 +124,11 @@ export class AngularAppEngine {
   private readonly trustProxyHeaders: ReadonlySet<string>;
 
   /**
+   * Path prefixes that Angular never handles, normalized and decoded, without a trailing slash.
+   */
+  private readonly excludedPathPrefixes: readonly string[];
+
+  /**
    * A cache that holds entry points, keyed by their potential locale string.
    */
   private readonly entryPointsCache = new Map<string, Promise<EntryPointExports>>();
@@ -115,6 +140,23 @@ export class AngularAppEngine {
   constructor(options?: AngularAppEngineOptions) {
     this.allowedHosts = this.getAllowedHosts(options);
     this.trustProxyHeaders = normalizeTrustProxyHeaders(options?.trustProxyHeaders);
+    this.excludedPathPrefixes = (options?.excludedPathPrefixes ?? []).map((prefix) => {
+      // Compared with the decoded path of a request URL, which the URL parser normalizes.
+      const { pathname, search, hash } = new URL(prefix, 'http://localhost');
+      if (
+        !prefix.startsWith('/') ||
+        prefix.startsWith('//') ||
+        search ||
+        hash ||
+        pathname === '/'
+      ) {
+        throw new Error(
+          `The excluded path prefix "${prefix}" must be a path that starts with "/" and is not "/".`,
+        );
+      }
+
+      return decodePath(pathname.endsWith('/') ? pathname.slice(0, -1) : pathname);
+    });
   }
 
   private getAllowedHosts(options: AngularAppEngineOptions | undefined): ReadonlySet<string> {
@@ -168,6 +210,10 @@ export class AngularAppEngine {
       return this.handleValidationError(securedRequest.url, error as Error);
     }
 
+    if (this.isExcludedPath(securedRequest)) {
+      return null;
+    }
+
     const serverApp = await this.getAngularServerAppForRequest(securedRequest);
     if (serverApp) {
       return serverApp.handle(securedRequest, requestContext);
@@ -179,6 +225,37 @@ export class AngularAppEngine {
     }
 
     return null;
+  }
+
+  /**
+   * Checks whether the path of a request is one that Angular never handles.
+   *
+   * @param request The incoming request.
+   * @returns `true` if the path, or the path within the application, starts with one of the
+   * excluded path prefixes.
+   */
+  private isExcludedPath(request: Request): boolean {
+    if (this.excludedPathPrefixes.length === 0) {
+      return false;
+    }
+
+    const pathname = decodePath(new URL(request.url).pathname);
+
+    // The relative URLs of the application resolve below its base href, which ends with the locale
+    // of a localized application.
+    const { basePath, supportedLocales } = this.manifest;
+    let appPath = stripPathPrefix(pathname, basePath.replace(/\/$/, ''));
+    for (const subPath of Object.values(supportedLocales)) {
+      const withoutLocale = subPath ? stripPathPrefix(appPath, '/' + subPath) : appPath;
+      if (withoutLocale !== appPath) {
+        appPath = withoutLocale;
+        break;
+      }
+    }
+
+    return this.excludedPathPrefixes.some((prefix) =>
+      [pathname, appPath].some((path) => path === prefix || path.startsWith(prefix + '/')),
+    );
   }
 
   /**
@@ -323,4 +400,38 @@ export class AngularAppEngine {
       headers: { 'Content-Type': 'text/plain' },
     });
   }
+}
+
+/**
+ * Removes a leading path from a path.
+ *
+ * @param path The path.
+ * @param prefix The leading path, without a trailing slash.
+ * @returns The rest of the path, or the path itself if it does not start with the prefix.
+ */
+function stripPathPrefix(path: string, prefix: string): string {
+  if (!prefix) {
+    return path;
+  }
+
+  return path === prefix ? '/' : path.startsWith(prefix + '/') ? path.slice(prefix.length) : path;
+}
+
+/**
+ * Decodes each segment of a path, so that a path compares equal however a client encoded it.
+ *
+ * @param path The path.
+ * @returns The path with decoded segments. A segment that is not validly encoded is kept as it is.
+ */
+function decodePath(path: string): string {
+  return path
+    .split('/')
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    })
+    .join('/');
 }

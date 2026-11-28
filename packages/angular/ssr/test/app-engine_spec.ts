@@ -14,7 +14,7 @@ import '@angular/compiler';
 import { Component, REQUEST, inject } from '@angular/core';
 import { destroyAngularServerApp, getOrCreateAngularServerApp } from '../src/app';
 import { AngularAppEngine } from '../src/app-engine';
-import { setAngularAppEngineManifest } from '../src/manifest';
+import { EntryPointExports, setAngularAppEngineManifest } from '../src/manifest';
 import { RenderMode } from '../src/routes/route-config';
 import { setAngularAppTestingManifest } from './testing-utils';
 
@@ -351,6 +351,167 @@ describe('AngularAppEngine', () => {
       const request = new Request('https://example.com/home/index.html');
       const response = await appEngine.handle(request);
       expect(await response?.text()).toContain('Home works');
+    });
+  });
+
+  describe('Excluded path prefixes', () => {
+    beforeAll(() => {
+      @Component({
+        selector: 'app-page',
+        template: `Page works`,
+      })
+      class PageComponent {}
+
+      @Component({
+        selector: 'app-not-found',
+        template: `Not found`,
+      })
+      class NotFoundComponent {}
+
+      setAngularAppEngineManifest({
+        allowedHosts: ['example.com'],
+        entryPoints: {
+          '': async () => {
+            setAngularAppTestingManifest(
+              [
+                { path: 'home', component: PageComponent },
+                { path: '**', component: NotFoundComponent },
+              ],
+              [{ path: '**', renderMode: RenderMode.Server }],
+            );
+
+            return {
+              ɵgetOrCreateAngularServerApp: getOrCreateAngularServerApp,
+              ɵdestroyAngularServerApp: destroyAngularServerApp,
+            };
+          },
+        },
+        basePath: '/',
+        supportedLocales: { 'en-US': '' },
+      });
+
+      appEngine = new AngularAppEngine({ excludedPathPrefixes: ['/api', '/auth/'] });
+    });
+
+    it('should return null for a path below an excluded prefix that a catch-all route matches', async () => {
+      for (const path of [
+        '/api',
+        '/api/',
+        '/api/config?x=1',
+        '/%61pi/config',
+        '/api/%E0',
+        '/auth',
+        '/auth/me',
+      ]) {
+        const response = await appEngine.handle(new Request(`https://example.com${path}`));
+        expect(response).withContext(path).toBeNull();
+      }
+    });
+
+    it('should render a path that does not start with an excluded prefix', async () => {
+      for (const path of ['/apiary', '/auth-me', '/docs/api', '/docs/api/x']) {
+        const response = await appEngine.handle(new Request(`https://example.com${path}`));
+        expect(await response?.text())
+          .withContext(path)
+          .toContain('Not found');
+      }
+    });
+
+    it('should render other paths', async () => {
+      const response = await appEngine.handle(new Request('https://example.com/home'));
+      expect(await response?.text()).toContain('Page works');
+    });
+
+    it('should validate the host before it excludes a path', async () => {
+      spyOn(console, 'error');
+      const response = await appEngine.handle(new Request('https://evil.com/api/config'));
+      expect(response?.status).toBe(400);
+    });
+
+    it('should not accept a value that is not a path below the root', () => {
+      for (const prefix of ['api', '/', '//api', '/api?x=1', '/api#x']) {
+        expect(() => new AngularAppEngine({ excludedPathPrefixes: [prefix] }))
+          .withContext(prefix)
+          .toThrowError(/must be a path/);
+      }
+    });
+
+    it('should compare paths however a client encodes them', async () => {
+      for (const [excluded, path] of [
+        ['/datos/año', '/datos/a%C3%B1o/config'],
+        ['/datos/a%C3%B1o', '/datos/año/config'],
+        ['/datos/a%c3%b1o', '/datos/a%C3%B1o/config'],
+        // A client that escapes characters that the URL parser leaves as they are.
+        ["/it's", '/it%27s/config'],
+      ]) {
+        const engine = new AngularAppEngine({ excludedPathPrefixes: [excluded] });
+        const response = await engine.handle(new Request(`https://example.com${path}`));
+        expect(response).withContext(`${excluded} ${path}`).toBeNull();
+      }
+    });
+  });
+
+  describe('Excluded path prefixes below the base href', () => {
+    /** Sets up an application whose catch-all route renders every path below its base href. */
+    function setUp(basePath: string, supportedLocales: Record<string, string>): void {
+      @Component({
+        selector: 'app-any',
+        template: `Any page`,
+      })
+      class AnyComponent {}
+
+      const entryPoints: Record<string, () => Promise<EntryPointExports>> = {};
+      for (const subPath of Object.values(supportedLocales)) {
+        entryPoints[subPath] = async () => {
+          setAngularAppTestingManifest(
+            [{ path: '**', component: AnyComponent }],
+            [{ path: '**', renderMode: RenderMode.Server }],
+            [basePath.replace(/\/$/, ''), subPath, ''].join('/').replace(/\/+/g, '/'),
+          );
+
+          return {
+            ɵgetOrCreateAngularServerApp: getOrCreateAngularServerApp,
+            ɵdestroyAngularServerApp: destroyAngularServerApp,
+          };
+        };
+      }
+
+      setAngularAppEngineManifest({
+        allowedHosts: ['example.com'],
+        entryPoints,
+        basePath,
+        supportedLocales,
+      });
+    }
+
+    afterEach(() => {
+      destroyAngularServerApp();
+    });
+
+    it('should exclude a prefix of the path within the application under a base href', async () => {
+      setUp('/b', { 'en-US': '' });
+      for (const prefix of ['/api', '/b/api']) {
+        const engine = new AngularAppEngine({ excludedPathPrefixes: [prefix] });
+        const excluded = await engine.handle(new Request('https://example.com/b/api/config'));
+        expect(excluded).withContext(prefix).toBeNull();
+
+        const rendered = await engine.handle(new Request('https://example.com/b/apiary'));
+        expect(await rendered?.text())
+          .withContext(prefix)
+          .toContain('Any page');
+      }
+    });
+
+    it('should exclude a prefix of the path within a localized application', async () => {
+      setUp('/', { 'en': 'en', 'es': 'es' });
+      const engine = new AngularAppEngine({ excludedPathPrefixes: ['/api'] });
+      for (const path of ['/en/api/config', '/es/api', '/api/config']) {
+        const response = await engine.handle(new Request(`https://example.com${path}`));
+        expect(response).withContext(path).toBeNull();
+      }
+
+      const rendered = await engine.handle(new Request('https://example.com/en/home'));
+      expect(await rendered?.text()).toContain('Any page');
     });
   });
 
