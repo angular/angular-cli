@@ -11,7 +11,8 @@
 import '@angular/compiler';
 /* eslint-enable import/no-unassigned-import */
 
-import { Component, REQUEST, inject } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, REQUEST, inject, provideAppInitializer } from '@angular/core';
 import { destroyAngularServerApp, getOrCreateAngularServerApp } from '../src/app';
 import { AngularAppEngine } from '../src/app-engine';
 import { setAngularAppEngineManifest } from '../src/manifest';
@@ -351,6 +352,104 @@ describe('AngularAppEngine', () => {
       const request = new Request('https://example.com/home/index.html');
       const response = await appEngine.handle(request);
       expect(await response?.text()).toContain('Home works');
+    });
+  });
+
+  describe('App that rejects while bootstrapping', () => {
+    let rejectWith: unknown;
+    let entryPointRejectWith: unknown;
+
+    beforeAll(() => {
+      @Component({
+        selector: 'app-home',
+        template: `Home works`,
+      })
+      class HomeComponent {}
+
+      setAngularAppEngineManifest({
+        allowedHosts: ['example.com'],
+        entryPoints: {
+          '': async () => {
+            if (entryPointRejectWith !== undefined) {
+              throw entryPointRejectWith;
+            }
+
+            setAngularAppTestingManifest(
+              [{ path: 'home', component: HomeComponent }],
+              [{ path: '**', renderMode: RenderMode.Server }],
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              [
+                provideAppInitializer(() =>
+                  rejectWith === undefined ? undefined : Promise.reject(rejectWith),
+                ),
+              ],
+            );
+
+            return {
+              ɵgetOrCreateAngularServerApp: getOrCreateAngularServerApp,
+              ɵdestroyAngularServerApp: destroyAngularServerApp,
+            };
+          },
+        },
+        basePath: '/',
+        supportedLocales: { 'en-US': '' },
+      });
+    });
+
+    beforeEach(() => {
+      rejectWith = undefined;
+      entryPointRejectWith = undefined;
+      // A new engine loads the entry point again, which resets the server app and its routes.
+      appEngine = new AngularAppEngine();
+      spyOn(console, 'error');
+    });
+
+    it('should reject with an Error when loading the entry point rejects with a non-Error value', async () => {
+      entryPointRejectWith = 'Entry point error';
+
+      const handle = appEngine.handle(new Request('https://example.com/home'));
+
+      await expectAsync(handle).toBeRejectedWithError(Error, /not an Error/);
+      await expectAsync(handle).toBeRejectedWith(
+        jasmine.objectContaining({ cause: jasmine.is(entryPointRejectWith) }),
+      );
+    });
+
+    it('should reject with an Error when route extraction rejects with a non-Error value', async () => {
+      rejectWith = new HttpErrorResponse({ status: 503 });
+
+      const handle = appEngine.handle(new Request('https://example.com/home'));
+
+      await expectAsync(handle).toBeRejectedWithError(Error, /not an Error/);
+      await expectAsync(handle).toBeRejectedWith(
+        jasmine.objectContaining({ cause: jasmine.is(rejectWith) }),
+      );
+    });
+
+    it('should reject with an Error when rendering rejects with a non-Error value', async () => {
+      // Routes are extracted by the first request, so the second one only renders.
+      const response = await appEngine.handle(new Request('https://example.com/home'));
+      expect(await response?.text()).toContain('Home works');
+
+      rejectWith = new HttpErrorResponse({ status: 503 });
+
+      const handle = appEngine.handle(new Request('https://example.com/home'));
+
+      await expectAsync(handle).toBeRejectedWithError(Error, /not an Error/);
+      await expectAsync(handle).toBeRejectedWith(
+        jasmine.objectContaining({ cause: jasmine.is(rejectWith) }),
+      );
+    });
+
+    it('should reject with the original error when the app rejects with an Error', async () => {
+      rejectWith = new Error('Bootstrap error');
+
+      await expectAsync(appEngine.handle(new Request('https://example.com/home'))).toBeRejectedWith(
+        jasmine.is(rejectWith),
+      );
     });
   });
 

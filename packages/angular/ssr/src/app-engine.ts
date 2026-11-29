@@ -10,6 +10,7 @@ import type { AngularServerApp, getOrCreateAngularServerApp } from './app';
 import { Hooks } from './hooks';
 import { getPotentialLocaleIdFromUrl, getPreferredLocale } from './i18n';
 import { EntryPointExports, getAngularAppEngineManifest } from './manifest';
+import { ensureError } from './utils/error';
 import { getFirstHeaderValue, normalizeTrustProxyHeaders } from './utils/headers';
 import { createRedirectResponse } from './utils/redirect';
 import { joinUrlParts } from './utils/url';
@@ -143,6 +144,9 @@ export class AngularAppEngine {
    * @throws {DOMException} With name `'AbortError'` if `request.signal` is aborted before rendering completes.
    * When aborted, the underlying Angular platform is also destroyed to stop any in-progress rendering.
    *
+   * @throws {Error} If the application throws or rejects with a value that is not an `Error`, such as
+   * an `HttpErrorResponse`, it is wrapped in an `Error` with the original value as its `cause`.
+   *
    * @remarks A request to `https://www.example.com/page/index.html` will serve or render the Angular route
    * corresponding to `https://www.example.com/page`.
    *
@@ -168,9 +172,14 @@ export class AngularAppEngine {
       return this.handleValidationError(securedRequest.url, error as Error);
     }
 
-    const serverApp = await this.getAngularServerAppForRequest(securedRequest);
-    if (serverApp) {
-      return serverApp.handle(securedRequest, requestContext);
+    try {
+      const serverApp = await this.getAngularServerAppForRequest(securedRequest);
+      if (serverApp) {
+        return await serverApp.handle(securedRequest, requestContext);
+      }
+    } catch (error) {
+      // The application can reject with any value, e.g. an `HttpErrorResponse` from an app initializer.
+      throw ensureError(error);
     }
 
     if (this.supportedLocales.length > 1) {
