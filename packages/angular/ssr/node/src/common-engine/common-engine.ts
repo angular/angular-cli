@@ -12,6 +12,7 @@ import { renderApplication, renderModule, ɵSERVER_CONTEXT } from '@angular/plat
 import * as fs from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { URL } from 'node:url';
+import { ensureError } from '../../../src/utils/error';
 import { validateUrl } from '../../../src/utils/validation';
 import { getAllowedHostsFromEnv } from '../environment-options';
 import { attachNodeGlobalErrorHandlers } from '../errors';
@@ -213,12 +214,17 @@ export class CommonEngine {
       allowedHosts: ['*'],
     };
 
-    return isBootstrapFn(moduleOrFactory)
-      ? renderApplication(moduleOrFactory, {
-          platformProviders: extraProviders,
-          ...commonRenderingOptions,
-        })
-      : renderModule(moduleOrFactory, { extraProviders, ...commonRenderingOptions });
+    try {
+      return await (isBootstrapFn(moduleOrFactory)
+        ? renderApplication(moduleOrFactory, {
+            platformProviders: extraProviders,
+            ...commonRenderingOptions,
+          })
+        : renderModule(moduleOrFactory, { extraProviders, ...commonRenderingOptions }));
+    } catch (error) {
+      // The application can reject with any value, e.g. an `HttpErrorResponse` from an app initializer.
+      throw ensureError(error);
+    }
   }
 
   /** Retrieve the document from the cache or the filesystem */
