@@ -10,6 +10,7 @@ import type { AngularServerApp, getOrCreateAngularServerApp } from './app';
 import { Hooks } from './hooks';
 import { getPotentialLocaleIdFromUrl, getPreferredLocale } from './i18n';
 import { EntryPointExports, getAngularAppEngineManifest } from './manifest';
+import { ensureError } from './utils/error';
 import { createRedirectResponse } from './utils/redirect';
 import { joinUrlParts } from './utils/url';
 import {
@@ -140,6 +141,9 @@ export class AngularAppEngine {
    * @param requestContext - Optional context for rendering, such as metadata associated with the request.
    * @returns A promise that resolves to the resulting HTTP response object, or `null` if no matching Angular route is found.
    *
+   * @throws {Error} If the application throws or rejects with a value that is not an `Error`, such as
+   * an `HttpErrorResponse`, it is wrapped in an `Error` with the original value as its `cause`.
+   *
    * @remarks A request to `https://www.example.com/page/index.html` will serve or render the Angular route
    * corresponding to `https://www.example.com/page`.
    *
@@ -168,13 +172,18 @@ export class AngularAppEngine {
       return this.handleValidationError(error as Error, securedRequest);
     }
 
-    const serverApp = await this.getAngularServerAppForRequest(securedRequest);
-    if (serverApp) {
-      if (deoptToCSR) {
-        return serverApp.serveClientSidePage();
-      }
+    try {
+      const serverApp = await this.getAngularServerAppForRequest(securedRequest);
+      if (serverApp) {
+        if (deoptToCSR) {
+          return await serverApp.serveClientSidePage();
+        }
 
-      return serverApp.handle(securedRequest, requestContext);
+        return await serverApp.handle(securedRequest, requestContext);
+      }
+    } catch (error) {
+      // The application can reject with any value, e.g. an `HttpErrorResponse` from an app initializer.
+      throw ensureError(error);
     }
 
     if (this.supportedLocales.length > 1) {
