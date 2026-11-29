@@ -10,6 +10,7 @@ import type { AngularServerApp, getOrCreateAngularServerApp } from './app';
 import { Hooks } from './hooks';
 import { getPotentialLocaleIdFromUrl, getPreferredLocale } from './i18n';
 import { EntryPointExports, getAngularAppEngineManifest } from './manifest';
+import { ensureError } from './utils/error';
 import { getFirstHeaderValue, normalizeTrustProxyHeaders } from './utils/headers';
 import { createRedirectResponse } from './utils/redirect';
 import { joinUrlParts } from './utils/url';
@@ -170,7 +171,12 @@ export class AngularAppEngine {
 
     const serverApp = await this.getAngularServerAppForRequest(securedRequest);
     if (serverApp) {
-      return serverApp.handle(securedRequest, requestContext);
+      try {
+        return await serverApp.handle(securedRequest, requestContext);
+      } catch (error) {
+        // The application can reject with any value, e.g. an `HttpErrorResponse` from an app initializer.
+        throw ensureError(error);
+      }
     }
 
     if (this.supportedLocales.length > 1) {
