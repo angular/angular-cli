@@ -59,6 +59,9 @@ export class AngularNodeAppEngine {
    * @param requestContext - Optional context for rendering, such as metadata associated with the request.
    * @returns A promise that resolves to the resulting HTTP response object, or `null` if no matching Angular route is found.
    *
+   * @throws {Error} If the application throws or rejects with a value that is not an `Error`, such as
+   * an `HttpErrorResponse`, it is wrapped in an `Error` with the original value as its `cause`.
+   *
    * @remarks A request to `https://www.example.com/page/index.html` will serve or render the Angular route
    * corresponding to `https://www.example.com/page`.
    *
