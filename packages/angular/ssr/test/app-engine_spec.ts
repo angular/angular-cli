@@ -357,6 +357,7 @@ describe('AngularAppEngine', () => {
 
   describe('App that rejects while bootstrapping', () => {
     let rejectWith: unknown;
+    let entryPointRejectWith: unknown;
 
     beforeAll(() => {
       @Component({
@@ -369,6 +370,10 @@ describe('AngularAppEngine', () => {
         allowedHosts: ['example.com'],
         entryPoints: {
           '': async () => {
+            if (entryPointRejectWith !== undefined) {
+              throw entryPointRejectWith;
+            }
+
             setAngularAppTestingManifest(
               [{ path: 'home', component: HomeComponent }],
               [{ path: '**', renderMode: RenderMode.Server }],
@@ -396,9 +401,21 @@ describe('AngularAppEngine', () => {
 
     beforeEach(() => {
       rejectWith = undefined;
+      entryPointRejectWith = undefined;
       // A new engine loads the entry point again, which resets the server app and its routes.
       appEngine = new AngularAppEngine();
       spyOn(console, 'error');
+    });
+
+    it('should reject with an Error when loading the entry point rejects with a non-Error value', async () => {
+      entryPointRejectWith = 'Entry point error';
+
+      const handle = appEngine.handle(new Request('https://example.com/home'));
+
+      await expectAsync(handle).toBeRejectedWithError(Error, /not an Error/);
+      await expectAsync(handle).toBeRejectedWith(
+        jasmine.objectContaining({ cause: jasmine.is(entryPointRejectWith) }),
+      );
     });
 
     it('should reject with an Error when route extraction rejects with a non-Error value', async () => {
@@ -407,7 +424,9 @@ describe('AngularAppEngine', () => {
       const handle = appEngine.handle(new Request('https://example.com/home'));
 
       await expectAsync(handle).toBeRejectedWithError(Error, /not an Error/);
-      await expectAsync(handle).toBeRejectedWith(jasmine.objectContaining({ cause: rejectWith }));
+      await expectAsync(handle).toBeRejectedWith(
+        jasmine.objectContaining({ cause: jasmine.is(rejectWith) }),
+      );
     });
 
     it('should reject with an Error when rendering rejects with a non-Error value', async () => {
@@ -420,7 +439,9 @@ describe('AngularAppEngine', () => {
       const handle = appEngine.handle(new Request('https://example.com/home'));
 
       await expectAsync(handle).toBeRejectedWithError(Error, /not an Error/);
-      await expectAsync(handle).toBeRejectedWith(jasmine.objectContaining({ cause: rejectWith }));
+      await expectAsync(handle).toBeRejectedWith(
+        jasmine.objectContaining({ cause: jasmine.is(rejectWith) }),
+      );
     });
 
     it('should reject with the original error when the app rejects with an Error', async () => {

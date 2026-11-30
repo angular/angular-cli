@@ -7,11 +7,12 @@
  */
 
 /**
- * Ensures that a value thrown while rendering the application is an `Error`.
+ * Ensures that a value thrown while handling a request or rendering the application is an `Error`.
  *
- * An application can throw or reject with any value, such as the `HttpErrorResponse` of a failed
- * `HttpClient` request. Server frameworks build the error response from the properties of the
- * value they are given, for instance `status` and `headers`, so only an `Error` should reach them.
+ * An application can throw or reject with any value, such as an `HttpErrorResponse` from a failed
+ * `HttpClient` request. Passing non-`Error` values to server frameworks can cause unexpected
+ * behavior, such as Express's `finalhandler` setting non-header properties from `err.headers` or
+ * Fastify serializing the value as a `200 OK` JSON response.
  *
  * @param error - The value thrown by the application.
  * @returns The value itself when it is an `Error`, otherwise an `Error` with the value as its `cause`.

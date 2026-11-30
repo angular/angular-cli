@@ -21,6 +21,7 @@ import { getAngularAppManifest } from './manifest';
 import { RenderMode } from './routes/route-config';
 import { RouteTreeNodeMetadata } from './routes/route-tree';
 import { ServerRouter } from './routes/router';
+import { ensureError } from './utils/error';
 import { getFirstHeaderValue } from './utils/headers';
 import { AngularBootstrap, renderAngular } from './utils/ng';
 import { promiseWithAbort } from './utils/promise';
@@ -384,7 +385,7 @@ export class AngularServerApp {
           controller.close();
         } catch (error) {
           await result.destroy();
-          controller.error(error);
+          controller.error(ensureError(error));
         }
       },
       cancel: () => result.destroy(),
