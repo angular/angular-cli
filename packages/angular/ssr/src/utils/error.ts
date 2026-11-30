@@ -19,7 +19,8 @@
 export function ensureError(error: unknown): Error {
   return error instanceof Error
     ? error
-    : new Error('The application failed to render with a value that is not an Error.', {
-        cause: error,
-      });
+    : new Error(
+        'The application failed to render with a value that is not an Error instance. See its cause for the original value.',
+        { cause: error },
+      );
 }
