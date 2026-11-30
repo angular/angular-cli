@@ -34,7 +34,9 @@ describe('CommonEngine', () => {
     });
 
     await expectAsync(render).toBeRejectedWithError(Error, /not an Error/);
-    await expectAsync(render).toBeRejectedWith(jasmine.objectContaining({ cause: errorResponse }));
+    await expectAsync(render).toBeRejectedWith(
+      jasmine.objectContaining({ cause: jasmine.is(errorResponse) }),
+    );
   });
 
   it('should reject with the original error when the application rejects with an Error', async () => {
