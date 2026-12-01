@@ -131,9 +131,16 @@ export async function createPackageManager(options: {
   logger?: Logger;
   dryRun?: boolean;
   tempDirectory?: string;
+  host?: Host;
 }): Promise<PackageManager> {
-  const { cwd, configuredPackageManager, logger, dryRun, tempDirectory } = options;
-  const host = NodeJS_HOST;
+  const {
+    cwd,
+    configuredPackageManager,
+    logger,
+    dryRun,
+    tempDirectory,
+    host = NodeJS_HOST,
+  } = options;
 
   const result = await determinePackageManager(host, cwd, configuredPackageManager, logger, dryRun);
   const { name, source, version } = result;
@@ -145,18 +152,16 @@ export async function createPackageManager(options: {
 
   // Do not verify if the package manager is installed during a dry run.
   // Otherwise it is verified on first use, so commands that do not run it do not wait for it.
-  let missingBinaryError: Error | undefined;
+  let notInstalledMessage: string | undefined;
   if (!dryRun && !version) {
     if (source === 'default') {
-      missingBinaryError = new Error(
+      notInstalledMessage =
         `'${DEFAULT_PACKAGE_MANAGER}' was selected as the default package manager, but it is not installed or` +
-          ` cannot be found in the PATH. Please install '${DEFAULT_PACKAGE_MANAGER}' to continue.`,
-      );
+        ` cannot be found in the PATH. Please install '${DEFAULT_PACKAGE_MANAGER}' to continue.`;
     } else {
-      missingBinaryError = new Error(
+      notInstalledMessage =
         `The project is configured to use '${name}', but it is not installed or cannot be` +
-          ` found in the PATH. Please install '${name}' to continue.`,
-      );
+        ` found in the PATH. Please install '${name}' to continue.`;
     }
   }
 
@@ -165,7 +170,7 @@ export async function createPackageManager(options: {
     logger,
     tempDirectory,
     version,
-    missingBinaryError,
+    notInstalledMessage,
   });
 
   logger?.debug(`Successfully created PackageManager for '${name}'.`);

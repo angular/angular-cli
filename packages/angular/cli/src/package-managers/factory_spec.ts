@@ -7,16 +7,21 @@
  */
 
 import { createPackageManager } from './factory';
-import { NodeJS_HOST } from './host';
+import { MockHost } from './testing/mock-host';
 
 describe('createPackageManager', () => {
   it('should not run the package manager binary', async () => {
-    const runCommandSpy = spyOn(NodeJS_HOST, 'runCommand').and.resolveTo({
+    const host = new MockHost();
+    const runCommandSpy = spyOn(host, 'runCommand').and.resolveTo({
       stdout: '10.0.0',
       stderr: '',
     });
 
-    const pm = await createPackageManager({ cwd: '/tmp', configuredPackageManager: ['npm'] });
+    const pm = await createPackageManager({
+      cwd: '/project',
+      configuredPackageManager: ['npm'],
+      host,
+    });
 
     expect(pm.name).toBe('npm');
     expect(runCommandSpy).not.toHaveBeenCalled();

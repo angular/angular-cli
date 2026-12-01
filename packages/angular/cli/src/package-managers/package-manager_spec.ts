@@ -929,39 +929,11 @@ describe('PackageManager', () => {
     });
   });
 
-  describe('initializationError', () => {
-    it('should throw initializationError when running commands', async () => {
-      const error = new Error('Not installed');
-      const pm = new PackageManager(host, '/tmp', descriptor, { initializationError: error });
+  describe('notInstalledMessage', () => {
+    const notInstalledMessage = 'Not installed';
 
-      expect(() => pm.ensureInstalled()).toThrow(error);
-      await expectAsync(pm.getVersion()).toBeRejectedWith(error);
-      await expectAsync(pm.install()).toBeRejectedWith(error);
-      await expectAsync(pm.add('foo', 'none', false, false, false)).toBeRejectedWith(error);
-    });
-
-    it('should not throw initializationError for operations that do not require the binary', async () => {
-      const error = new Error('Not installed');
-      const pm = new PackageManager(host, '/tmp', descriptor, { initializationError: error });
-
-      // Mock readFile for getManifest directory case
-      spyOn(host, 'readFile').and.resolveTo('{"name": "foo", "version": "1.0.0"}');
-
-      // Should not throw
-      const manifest = await pm.getManifest({
-        type: 'directory',
-        fetchSpec: '/tmp/foo',
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      } as any);
-      expect(manifest).toEqual({ name: 'foo', version: '1.0.0' });
-    });
-  });
-
-  describe('missingBinaryError', () => {
     it('should not run the binary until a command needs it', async () => {
-      const pm = new PackageManager(host, '/tmp', descriptor, {
-        missingBinaryError: new Error('Not installed'),
-      });
+      const pm = new PackageManager(host, '/tmp', descriptor, { notInstalledMessage });
       expect(runCommandSpy).not.toHaveBeenCalled();
 
       expect(await pm.getVersion()).toBe('1.2.3');
@@ -969,23 +941,65 @@ describe('PackageManager', () => {
       expect(runCommandSpy).toHaveBeenCalledTimes(1);
     });
 
-    it('should throw missingBinaryError when the binary is not installed', async () => {
-      const error = new Error('Not installed');
-      const pm = new PackageManager(host, '/tmp', descriptor, { missingBinaryError: error });
-      runCommandSpy.and.rejectWith(new Error('spawn npm ENOENT'));
+    it('should throw an error with the message when the binary is not installed', async () => {
+      const pm = new PackageManager(host, '/tmp', descriptor, { notInstalledMessage });
+      const cause = new Error('spawn npm ENOENT');
+      runCommandSpy.and.rejectWith(cause);
 
-      await expectAsync(pm.getVersion()).toBeRejectedWith(error);
-      await expectAsync(pm.install()).toBeRejectedWith(error);
+      await expectAsync(pm.ensureInstalled()).toBeRejectedWithError(notInstalledMessage);
+      await expectAsync(pm.getVersion()).toBeRejectedWithError(notInstalledMessage);
+      await expectAsync(pm.install()).toBeRejectedWithError(notInstalledMessage);
+      await expectAsync(pm.add('foo', 'none', false, false, false)).toBeRejectedWithError(
+        notInstalledMessage,
+      );
+      await pm.getVersion().catch((e: Error) => expect(e.cause).toBe(cause));
       expect(runCommandSpy).toHaveBeenCalledTimes(1);
     });
 
-    it('should validate the version read by the binary check', async () => {
-      const pm = new PackageManager(host, '/tmp', descriptor, {
-        missingBinaryError: new Error('Not installed'),
-      });
+    it('should validate the version after another command ran the check', async () => {
+      const pm = new PackageManager(host, '/tmp', descriptor, { notInstalledMessage });
       runCommandSpy.and.resolveTo({ stdout: 'not-a-version', stderr: '' });
 
+      await pm.install();
       await expectAsync(pm.getVersion()).toBeRejectedWithError(/Invalid semver version/);
+      await expectAsync(pm.getVersion()).toBeRejectedWithError(/Invalid semver version/);
+    });
+
+    it('should run the version command once when it prints nothing', async () => {
+      const pm = new PackageManager(host, '/tmp', descriptor, { notInstalledMessage });
+      runCommandSpy.and.resolveTo({ stdout: '', stderr: '' });
+
+      await expectAsync(pm.getVersion()).toBeRejectedWithError(/Invalid semver version/);
+      await expectAsync(pm.getVersion()).toBeRejectedWithError(/Invalid semver version/);
+      expect(runCommandSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not run the binary during a dry run', async () => {
+      const pm = new PackageManager(host, '/tmp', descriptor, {
+        notInstalledMessage,
+        dryRun: true,
+        logger: { debug: () => {}, info: () => {} },
+      });
+
+      await pm.ensureInstalled();
+      await pm.install();
+      expect(runCommandSpy).not.toHaveBeenCalled();
+    });
+
+    it('should not throw for operations that do not require the binary', async () => {
+      const pm = new PackageManager(host, '/tmp', descriptor, { notInstalledMessage });
+      runCommandSpy.and.rejectWith(new Error('spawn npm ENOENT'));
+
+      // Mock readFile for getManifest directory case
+      spyOn(host, 'readFile').and.resolveTo('{"name": "foo", "version": "1.0.0"}');
+
+      const manifest = await pm.getManifest({
+        type: 'directory',
+        fetchSpec: '/tmp/foo',
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any);
+      expect(manifest).toEqual({ name: 'foo', version: '1.0.0' });
+      expect(runCommandSpy).not.toHaveBeenCalled();
     });
   });
 

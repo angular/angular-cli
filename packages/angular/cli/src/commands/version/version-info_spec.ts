@@ -51,9 +51,7 @@ describe('gatherVersionInfo', () => {
       tempRoot,
       SUPPORTED_PACKAGE_MANAGERS['bun'],
       {
-        initializationError: new Error(
-          `The project is configured to use 'bun', but it is not installed.`,
-        ),
+        notInstalledMessage: `The project is configured to use 'bun', but it is not installed.`,
       },
     );
 

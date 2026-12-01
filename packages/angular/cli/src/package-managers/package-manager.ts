@@ -74,16 +74,10 @@ export interface PackageManagerOptions {
   version?: string;
 
   /**
-   * An error that occurred during the initialization of the package manager.
-   * If provided, this error will be thrown when attempting to execute any command.
-   */
-  initializationError?: Error;
-
-  /**
    * If provided, the binary is verified the first time a command needs it,
-   * and this error is thrown when it is not installed.
+   * and an error with this message is thrown when it is not installed.
    */
-  missingBinaryError?: Error;
+  notInstalledMessage?: string;
 }
 
 /**
@@ -97,10 +91,8 @@ export interface PackageManagerOptions {
 export class PackageManager {
   readonly #manifestCache = new Map<string, PackageManifest | null>();
   readonly #metadataCache = new Map<string, PackageMetadata | null>();
-  readonly #initializationError?: Error;
   #dependencyCache: Map<string, InstalledPackage> | null = null;
-  #version: string | undefined;
-  #binaryCheck: Promise<void> | undefined;
+  #version: Promise<string> | undefined;
   #minimumReleaseAge: Promise<number> | undefined;
   #activeTasks = 0;
   readonly #pendingTasks: (() => void)[] = [];
@@ -122,8 +114,9 @@ export class PackageManager {
     if (this.options.dryRun && !this.options.logger) {
       throw new Error('A logger must be provided when dryRun is enabled.');
     }
-    this.#version = options.version;
-    this.#initializationError = options.initializationError;
+    if (options.version) {
+      this.#version = Promise.resolve(options.version);
+    }
   }
 
   /**
@@ -139,32 +132,31 @@ export class PackageManager {
    *
    * @throws {Error} If the package manager is not installed.
    */
-  ensureInstalled(): void {
-    if (this.#initializationError) {
-      throw this.#initializationError;
+  async ensureInstalled(): Promise<void> {
+    if (this.options.notInstalledMessage && !this.options.dryRun) {
+      await this.#resolveVersion();
     }
   }
 
   /**
-   * Verifies once that the binary is installed, when `missingBinaryError` is set.
-   * The output of the version command is kept, so `getVersion` does not run it again.
+   * Runs the version command once and keeps the result, so the install check
+   * and `getVersion` share the same process.
    */
-  #checkBinary(): Promise<void> {
-    const error = this.options.missingBinaryError;
-    if (!error || this.#version) {
-      return Promise.resolve();
-    }
+  #resolveVersion(): Promise<string> {
+    return (this.#version ??= this.#run(this.descriptor.versionCommand, {
+      skipInstallCheck: true,
+    }).then(
+      ({ stdout }) => stdout,
+      (error) => {
+        const message = this.options.notInstalledMessage;
+        if (message) {
+          throw new Error(message, { cause: error });
+        }
 
-    return (this.#binaryCheck ??= this.host
-      .runCommand(this.descriptor.binary, this.descriptor.versionCommand, { cwd: this.cwd })
-      .then(
-        ({ stdout }) => {
-          this.#version = stdout.trim();
-        },
-        () => {
-          throw error;
-        },
-      ));
+        this.#version = undefined;
+        throw error;
+      },
+    ));
   }
 
   /**
@@ -231,13 +223,14 @@ export class PackageManager {
 
   async #run(
     args: readonly string[],
-    options: { timeout?: number; registry?: string; cwd?: string } = {},
+    options: { timeout?: number; registry?: string; cwd?: string; skipInstallCheck?: boolean } = {},
   ): Promise<{ stdout: string; stderr: string }> {
-    return this.#runWithThrottle(async () => {
-      this.ensureInstalled();
-      await this.#checkBinary();
+    const { registry, cwd, skipInstallCheck, ...runOptions } = options;
+    if (!skipInstallCheck) {
+      await this.ensureInstalled();
+    }
 
-      const { registry, cwd, ...runOptions } = options;
+    return this.#runWithThrottle(async () => {
       const finalArgs = [...args];
       let finalEnv: Record<string, string> | undefined;
 
@@ -480,22 +473,12 @@ export class PackageManager {
    * Gets the version of the package manager binary.
    */
   async getVersion(): Promise<string> {
-    if (this.#version) {
-      return this.#version;
+    const version = await this.#resolveVersion();
+    if (!valid(version)) {
+      throw new Error(`Invalid semver version for ${this.name}: "${version}"`);
     }
 
-    this.ensureInstalled();
-    await this.#checkBinary();
-    if (!this.#version) {
-      const { stdout } = await this.#run(this.descriptor.versionCommand);
-      this.#version = stdout.trim();
-    }
-
-    if (!valid(this.#version)) {
-      throw new Error(`Invalid semver version for ${this.name}: "${this.#version}"`);
-    }
-
-    return this.#version;
+    return version;
   }
 
   /**
