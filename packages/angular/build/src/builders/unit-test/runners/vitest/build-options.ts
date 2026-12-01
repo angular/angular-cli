@@ -49,16 +49,22 @@ function createTestBedInitVirtualFile(
   return `
     ${hasLocalize ? "import '@angular/localize/init';" : ''}
     // Initialize the Angular testing environment
-    import { NgModule, provideZoneChangeDetection } from '@angular/core';
+    import {
+      NgModule,
+      provideZoneChangeDetection,
+      ɵflushModuleScopingQueueAsMuchAsPossible as flushModuleScopingQueue,
+    } from '@angular/core';
     import { getTestBed, ɵgetCleanupHook as getCleanupHook, TestComponentRenderer } from '@angular/core/testing';
     import { BrowserTestingModule, platformBrowserTesting } from '@angular/platform-browser/testing';
     import { ɵgetDOM } from '@angular/common';
-    import { afterEach, beforeEach } from 'vitest';
+    import { afterEach, beforeAll, beforeEach } from 'vitest';
     ${providersImport}
 
-    // The beforeEach and afterEach hooks are registered outside the globalThis guard.
+    // The beforeAll, beforeEach, and afterEach hooks are registered outside the globalThis guard.
     // This ensures that the hooks are always applied, even in non-isolated browser environments.
     // Same as https://github.com/angular/angular/blob/05a03d3f975771bb59c7eefd37c01fa127ee2229/packages/core/testing/srcs/test_hooks.ts#L21-L29
+    // Flush pending JIT NgModule scopes evaluated when each spec file is imported in a shared worker.
+    beforeAll(() => flushModuleScopingQueue());
     beforeEach(getCleanupHook(false));
     afterEach(getCleanupHook(true));
 
