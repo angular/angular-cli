@@ -129,6 +129,18 @@ export class AngularAppEngine {
   private readonly excludedPathPrefixes: readonly string[];
 
   /**
+   * The base path of the application, without a trailing slash.
+   */
+  private readonly normalizedBasePath = this.manifest.basePath.replace(/\/$/, '');
+
+  /**
+   * The path prefixes of the locales of the application, such as `/en`.
+   */
+  private readonly localePrefixes: readonly string[] = Object.values(this.manifest.supportedLocales)
+    .filter((subPath) => !!subPath)
+    .map((subPath) => '/' + subPath);
+
+  /**
    * A cache that holds entry points, keyed by their potential locale string.
    */
   private readonly entryPointsCache = new Map<string, Promise<EntryPointExports>>();
@@ -243,10 +255,9 @@ export class AngularAppEngine {
 
     // The relative URLs of the application resolve below its base href, which ends with the locale
     // of a localized application.
-    const { basePath, supportedLocales } = this.manifest;
-    let appPath = stripPathPrefix(pathname, basePath.replace(/\/$/, ''));
-    for (const subPath of Object.values(supportedLocales)) {
-      const withoutLocale = subPath ? stripPathPrefix(appPath, '/' + subPath) : appPath;
+    let appPath = stripPathPrefix(pathname, this.normalizedBasePath);
+    for (const localePrefix of this.localePrefixes) {
+      const withoutLocale = stripPathPrefix(appPath, localePrefix);
       if (withoutLocale !== appPath) {
         appPath = withoutLocale;
         break;
@@ -424,6 +435,10 @@ function stripPathPrefix(path: string, prefix: string): string {
  * @returns The path with decoded segments. A segment that is not validly encoded is kept as it is.
  */
 function decodePath(path: string): string {
+  if (!path.includes('%')) {
+    return path;
+  }
+
   return path
     .split('/')
     .map((segment) => {
