@@ -6,9 +6,10 @@
  * found in the LICENSE file at https://angular.dev/license
  */
 
+import { isJavascriptMimeType } from '../../../../utils/index-file/auto-csp';
 import { htmlRewritingStream } from '../../../../utils/index-file/html-rewriting-stream';
 import { buildApplication } from '../../index';
-import { OutputHashing } from '../../schema';
+import { OutputHashing, OutputMode } from '../../schema';
 import {
   APPLICATION_BUILDER_INFO,
   BASE_OPTIONS,
@@ -21,10 +22,21 @@ interface IndexHtmlInlineContent {
   externalScripts: string[];
   externalStylesheets: string[];
   inlineScripts: string[];
+  executableInlineScripts: string[];
   inlineStyles: number;
   inlineStyleAttributes: string[];
   inlineEventHandlers: string[];
   cspMetaTags: string[];
+}
+
+function isExecutableOrImportMapScriptType(scriptType: string | undefined): boolean {
+  if (!scriptType) {
+    return true;
+  }
+
+  const normalized = scriptType.trim().toLowerCase();
+
+  return normalized === 'module' || normalized === 'importmap' || isJavascriptMimeType(scriptType);
 }
 
 async function inspectIndexHtml(html: string): Promise<IndexHtmlInlineContent> {
@@ -32,6 +44,7 @@ async function inspectIndexHtml(html: string): Promise<IndexHtmlInlineContent> {
   const externalScripts: string[] = [];
   const externalStylesheets: string[] = [];
   const inlineScripts: string[] = [];
+  const executableInlineScripts: string[] = [];
   let inlineStyles = 0;
   const inlineStyleAttributes: string[] = [];
   const inlineEventHandlers: string[] = [];
@@ -44,7 +57,11 @@ async function inspectIndexHtml(html: string): Promise<IndexHtmlInlineContent> {
         externalScripts.push(src);
       } else {
         const type = tag.attrs.find((attr) => attr.name === 'type')?.value;
-        inlineScripts.push(type ? `<script type="${type}">` : '<script>');
+        const descriptor = type ? `<script type="${type}">` : '<script>';
+        inlineScripts.push(descriptor);
+        if (isExecutableOrImportMapScriptType(type)) {
+          executableInlineScripts.push(descriptor);
+        }
       }
     } else if (tag.tagName === 'link') {
       const rel = tag.attrs
@@ -87,6 +104,7 @@ async function inspectIndexHtml(html: string): Promise<IndexHtmlInlineContent> {
     externalScripts,
     externalStylesheets,
     inlineScripts,
+    executableInlineScripts,
     inlineStyles,
     inlineStyleAttributes,
     inlineEventHandlers,
@@ -118,6 +136,7 @@ describeBuilder(buildApplication, APPLICATION_BUILDER_INFO, (harness) => {
   describe('Behavior: "CSP without inline scripts or styles"', () => {
     beforeEach(async () => {
       await harness.writeFile('src/styles.css', 'body { color: #000; }');
+      await harness.writeFile('src/global-script.js', 'console.log("global");');
       await harness.writeFiles(lazyModuleFiles);
       await harness.writeFiles(lazyModuleFnImport);
     });
@@ -125,7 +144,15 @@ describeBuilder(buildApplication, APPLICATION_BUILDER_INFO, (harness) => {
     it('should not emit inline scripts, inline styles, event handlers, or CSP meta tags in an optimized CSR build', async () => {
       harness.useTarget('build', {
         ...BASE_OPTIONS,
+        index: {
+          input: 'src/index.html',
+          preloadInitial: true,
+        },
+        baseHref: '/app/',
+        polyfills: ['zone.js'],
+        scripts: ['src/global-script.js'],
         styles: ['src/styles.css'],
+        sourceMap: { scripts: true },
         outputHashing: OutputHashing.All,
         optimization: {
           scripts: true,
@@ -156,6 +183,58 @@ describeBuilder(buildApplication, APPLICATION_BUILDER_INFO, (harness) => {
       expect(result?.success).toBeTrue();
 
       await expectExternalOnlyIndexHtml(harness.readFile('dist/browser/index.html'));
+    });
+
+    it('should not emit executable inline scripts, event handlers, or CSP meta tags in a static prerendered build without event replay', async () => {
+      await harness.writeFile('src/app/app.component.html', '<router-outlet></router-outlet>');
+      await harness.modifyFile('src/tsconfig.app.json', (content) => {
+        const tsConfig = JSON.parse(content);
+        tsConfig.files ??= [];
+        tsConfig.files.push('main.server.ts');
+
+        return JSON.stringify(tsConfig);
+      });
+
+      harness.useTarget('build', {
+        ...BASE_OPTIONS,
+        server: 'src/main.server.ts',
+        outputMode: OutputMode.Static,
+        polyfills: ['zone.js'],
+        styles: ['src/styles.css'],
+        outputHashing: OutputHashing.All,
+        optimization: {
+          scripts: true,
+          styles: {
+            minify: true,
+            inlineCritical: false,
+          },
+          fonts: false,
+        },
+        subresourceIntegrity: false,
+      });
+
+      const { result } = await harness.executeOnce();
+      expect(result?.success).toBeTrue();
+      harness.expectDirectory('dist/server').toNotExist();
+
+      for (const htmlPath of ['dist/browser/index.csr.html', 'dist/browser/lazy/index.html']) {
+        const inspected = await inspectIndexHtml(harness.readFile(htmlPath));
+        expect(inspected.externalScripts.length)
+          .withContext(`expected external script tags in ${htmlPath}`)
+          .toBeGreaterThan(0);
+        expect(inspected.externalStylesheets.length)
+          .withContext(`expected external stylesheet links in ${htmlPath}`)
+          .toBeGreaterThan(0);
+        expect(inspected.executableInlineScripts)
+          .withContext(`unexpected executable inline <script> tags in ${htmlPath}`)
+          .toEqual([]);
+        expect(inspected.inlineEventHandlers)
+          .withContext(`unexpected inline event handler attributes in ${htmlPath}`)
+          .toEqual([]);
+        expect(inspected.cspMetaTags)
+          .withContext(`unexpected CSP <meta> tags in ${htmlPath}`)
+          .toEqual([]);
+      }
     });
   });
 });
