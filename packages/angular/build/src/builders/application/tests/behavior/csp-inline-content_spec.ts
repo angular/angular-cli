@@ -36,7 +36,7 @@ function isExecutableOrImportMapScriptType(scriptType: string | undefined): bool
 
   const normalized = scriptType.trim().toLowerCase();
 
-  return normalized === 'module' || normalized === 'importmap' || isJavascriptMimeType(scriptType);
+  return normalized === 'module' || normalized === 'importmap' || isJavascriptMimeType(normalized);
 }
 
 async function inspectIndexHtml(html: string): Promise<IndexHtmlInlineContent> {
