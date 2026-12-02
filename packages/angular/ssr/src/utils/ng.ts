@@ -127,7 +127,7 @@ export async function renderAngular(
 
   const abortHandler = () => void destroy();
 
-  const isDestroyedOrAborted = (applicationRef?: ApplicationRef): boolean =>
+  const isDestroyedOrAborted = (applicationRef: ApplicationRef | undefined): boolean =>
     !!(
       destroyPromise ||
       platformRef.destroyed ||
@@ -142,7 +142,7 @@ export async function renderAngular(
     let applicationRef: ApplicationRef;
     if (isNgModule(bootstrap)) {
       const moduleRef = await platformRef.bootstrapModule(bootstrap);
-      if (isDestroyedOrAborted() || moduleRef.injector.destroyed) {
+      if (isDestroyedOrAborted(undefined) || moduleRef.injector.destroyed) {
         return { hasNavigationError: true };
       }
 
