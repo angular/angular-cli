@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { major } from 'semver';
 import { discover } from './discovery';
-import { Host, NodeJS_HOST } from './host';
+import { type Host, NodeJS_HOST } from './host';
 import { Logger } from './logger';
 import { PackageManager } from './package-manager';
 import { PackageManagerName, SUPPORTED_PACKAGE_MANAGERS } from './package-manager-descriptor';
@@ -120,9 +120,12 @@ async function determinePackageManager(
  * Creates a new `PackageManager` instance for a given project.
  *
  * This function is the main entry point for the package manager abstraction.
- * It will determine, verify, and instantiate the correct package manager.
+ * It will determine and instantiate the correct package manager. It does not run the
+ * package manager: the binary is verified the first time a command needs it, unless
+ * a version is configured or it is a dry run.
  *
  * @param options An object containing the options for creating the package manager.
+ * The optional `host` is used to access the file system and run commands, and defaults to Node.js.
  * @returns A promise that resolves to a new `PackageManager` instance.
  */
 export async function createPackageManager(options: {

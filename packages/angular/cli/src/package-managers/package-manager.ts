@@ -127,12 +127,12 @@ export class PackageManager {
   }
 
   /**
-   * Ensures that the package manager is installed and available in the PATH.
-   * If it is not, this method will throw an error with instructions on how to install it.
+   * Verifies once that the package manager is installed, before the first command that runs it.
+   * It does nothing when `notInstalledMessage` is not set or during a dry run.
    *
-   * @throws {Error} If the package manager is not installed.
+   * @throws {Error} With `notInstalledMessage`, if the package manager is not installed.
    */
-  async ensureInstalled(): Promise<void> {
+  async #ensureInstalled(): Promise<void> {
     if (this.options.notInstalledMessage && !this.options.dryRun) {
       await this.#resolveVersion();
     }
@@ -227,7 +227,7 @@ export class PackageManager {
   ): Promise<{ stdout: string; stderr: string }> {
     const { registry, cwd, skipInstallCheck, ...runOptions } = options;
     if (!skipInstallCheck) {
-      await this.ensureInstalled();
+      await this.#ensureInstalled();
     }
 
     return this.#runWithThrottle(async () => {
