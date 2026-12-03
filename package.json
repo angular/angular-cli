@@ -29,12 +29,12 @@
     "type": "git",
     "url": "git+https://github.com/angular/angular-cli.git"
   },
-  "packageManager": "pnpm@12.25.1",
+  "packageManager": "pnpm@12.26.0",
   "engines": {
     "node": "^22.22.3 || ^24.15.0 || >=26.0.0",
     "npm": "Please use pnpm instead of NPM to install dependencies",
     "yarn": "Please use pnpm instead of Yarn to install dependencies",
-    "pnpm": "12.25.1"
+    "pnpm": "12.26.0"
   },
   "author": "Angular Authors",
   "license": "MIT",
@@ -70,7 +70,7 @@
     "@rollup/plugin-commonjs": "^29.0.0",
     "@rollup/plugin-json": "^6.1.0",
     "@rollup/plugin-node-resolve": "16.0.3",
-    "@rollup/wasm-node": "4.69.2",
+    "@rollup/wasm-node": "4.69.3",
     "@stylistic/eslint-plugin": "^6.0.0",
     "@tony.ganchev/eslint-plugin-header": "~3.4.0",
     "@types/babel__core": "7.20.5",
@@ -102,7 +102,7 @@
     "eslint-plugin-import": "2.32.0",
     "express": "5.3.0",
     "fast-glob": "3.3.3",
-    "globals": "17.14.0",
+    "globals": "17.15.0",
     "http-proxy": "^1.18.1",
     "http-proxy-middleware": "4.2.2",
     "husky": "9.1.7",
@@ -121,7 +121,7 @@
     "prettier": "^3.0.0",
     "puppeteer": "25.19.0",
     "quicktype-core": "26.0.0",
-    "rollup": "4.69.2",
+    "rollup": "4.69.3",
     "rollup-plugin-dts": "6.5.1",
     "rollup-plugin-sourcemaps2": "0.5.10",
     "semver": "7.8.6",
