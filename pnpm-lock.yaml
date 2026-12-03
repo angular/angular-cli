@@ -206,8 +206,8 @@ importers:
         specifier: 22.4.0-next.0
         version: 22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))
       '@angular/cdk':
-        specifier: 22.4.0-next.0
-        version: 22.4.0-next.0(f75f80db52d91528c8e681e809981a66)
+        specifier: 22.4.0-next.1
+        version: 22.4.0-next.1(f75f80db52d91528c8e681e809981a66)
       '@angular/common':
         specifier: 22.4.0-next.0
         version: 22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(rxjs@7.8.2)
@@ -224,11 +224,11 @@ importers:
         specifier: 22.4.0-next.0
         version: 22.4.0-next.0(@angular/compiler-cli@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(typescript@6.0.3))(@angular/compiler@22.4.0-next.0)
       '@angular/material':
-        specifier: 22.4.0-next.0
-        version: 22.4.0-next.0(23bf0f0ebd9170b0f6a2084c92b8ab94)
+        specifier: 22.4.0-next.1
+        version: 22.4.0-next.1(1e737bf540867e6f17d61ad961117370)
       '@angular/ng-dev':
-        specifier: https://github.com/angular/dev-infra-private-ng-dev-builds.git#244937890a52d4e471e6a2931ce364ae76d2ce5d
-        version: https://codeload.github.com/angular/dev-infra-private-ng-dev-builds/tar.gz/244937890a52d4e471e6a2931ce364ae76d2ce5d(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(@angular/router@22.4.0-next.0(@angular/common@22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(rxjs@7.8.2))(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(@angular/platform-browser@22.4.0-next.0(@angular/animations@22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3)))(@angular/common@22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(rxjs@7.8.2))(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3)))(rxjs@7.8.2))
+        specifier: https://github.com/angular/dev-infra-private-ng-dev-builds.git#2aef34190d4d7cdb39636bbae141f0386a0da824
+        version: https://codeload.github.com/angular/dev-infra-private-ng-dev-builds/tar.gz/2aef34190d4d7cdb39636bbae141f0386a0da824(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(@angular/router@22.4.0-next.0(@angular/common@22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(rxjs@7.8.2))(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(@angular/platform-browser@22.4.0-next.0(@angular/animations@22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3)))(@angular/common@22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(rxjs@7.8.2))(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3)))(rxjs@7.8.2))
       '@angular/platform-browser':
         specifier: 22.4.0-next.0
         version: 22.4.0-next.0(@angular/animations@22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3)))(@angular/common@22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(rxjs@7.8.2))(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))
@@ -1022,8 +1022,8 @@ packages:
     peerDependencies:
       '@angular/core': 22.4.0-next.0
 
-  '@angular/cdk@22.4.0-next.0':
-    resolution: {integrity: sha512-ITJzJ2NoxLa2b66GtZ+9NlSz2ZU5YLendUV25qL1m/Cu+Yvnj9ovXWavxBld01j/ZRYcU4I6Pa5kgH7eDugKuQ==}
+  '@angular/cdk@22.4.0-next.1':
+    resolution: {integrity: sha512-IFiDWhFvYv+rGXXgIyR6AdR0r32QUTC8faGSSILZ1KCut+WDfGFc8RjZ2jGMtUxxVqM/QWUHvUbIQMNp7owrLw==}
     peerDependencies:
       '@angular/common': ^22.0.0-0 || ^22.1.0-0 || ^22.2.0-0 || ^22.3.0-0 || ^23.0.0-0
       '@angular/core': ^22.0.0-0 || ^22.1.0-0 || ^22.2.0-0 || ^22.3.0-0 || ^23.0.0-0
@@ -1083,19 +1083,19 @@ packages:
       '@angular/compiler': 22.4.0-next.0
       '@angular/compiler-cli': 22.4.0-next.0
 
-  '@angular/material@22.4.0-next.0':
-    resolution: {integrity: sha512-AYce+RGcHpDYhKWGsVb8gcM01VvTBeMAX8KEoT7tBPvlHeyAna9CRtNTNDWBFXHFYiJGqjT+Hsb7QW7UvVKnDA==}
+  '@angular/material@22.4.0-next.1':
+    resolution: {integrity: sha512-RJZan3ef5A59AZ+iEsjv6t7CREFlSlA4F503nCjgevLd2/9Be59enmNKXRNWdm78B9Qqq4PoI4PjeFKAS4l9AA==}
     peerDependencies:
-      '@angular/cdk': 22.4.0-next.0
+      '@angular/cdk': 22.4.0-next.1
       '@angular/common': ^22.0.0-0 || ^22.1.0-0 || ^22.2.0-0 || ^22.3.0-0 || ^23.0.0-0
       '@angular/core': ^22.0.0-0 || ^22.1.0-0 || ^22.2.0-0 || ^22.3.0-0 || ^23.0.0-0
       '@angular/forms': ^22.0.0-0 || ^22.1.0-0 || ^22.2.0-0 || ^22.3.0-0 || ^23.0.0-0
       '@angular/platform-browser': ^22.0.0-0 || ^22.1.0-0 || ^22.2.0-0 || ^22.3.0-0 || ^23.0.0-0
       rxjs: ^6.5.3 || ^7.4.0
 
-  '@angular/ng-dev@https://codeload.github.com/angular/dev-infra-private-ng-dev-builds/tar.gz/244937890a52d4e471e6a2931ce364ae76d2ce5d':
-    resolution: {gitHosted: true, integrity: sha512-5FyON++x5h0nbmYTu/F43X7nrSEbp+K6iQJhfoZZdoXSrVYNRtgSBPEy+aMehE43fN5blw7JVQLRtQMWbV2E+w==, tarball: https://codeload.github.com/angular/dev-infra-private-ng-dev-builds/tar.gz/244937890a52d4e471e6a2931ce364ae76d2ce5d}
-    version: 0.0.0-58d8c8503c6172d011f47060d2c8902bc7b15b6c
+  '@angular/ng-dev@https://codeload.github.com/angular/dev-infra-private-ng-dev-builds/tar.gz/2aef34190d4d7cdb39636bbae141f0386a0da824':
+    resolution: {gitHosted: true, integrity: sha512-SLYnidV4MYXKUnT8UyrA0mDE22LXm4Q86aCJLoqROHsJf/cVlXM2Z5sVU+R/ej0AIrdyh8ZngrR3T85Fa7PsQA==, tarball: https://codeload.github.com/angular/dev-infra-private-ng-dev-builds/tar.gz/2aef34190d4d7cdb39636bbae141f0386a0da824}
+    version: 0.0.0-4a1065feb183b1c9892e8e93f5dc5329e54bc3ff
     hasBin: true
 
   '@angular/platform-browser@22.4.0-next.0':
@@ -8671,7 +8671,7 @@ snapshots:
       '@angular/core': 22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3)
       tslib: 2.9.1
 
-  '@angular/cdk@22.4.0-next.0(f75f80db52d91528c8e681e809981a66)':
+  '@angular/cdk@22.4.0-next.1(f75f80db52d91528c8e681e809981a66)':
     dependencies:
       '@angular/common': 22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(rxjs@7.8.2)
       '@angular/core': 22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3)
@@ -8731,9 +8731,9 @@ snapshots:
       tinyglobby: 0.2.17
       yargs: 18.2.0
 
-  '@angular/material@22.4.0-next.0(23bf0f0ebd9170b0f6a2084c92b8ab94)':
+  '@angular/material@22.4.0-next.1(1e737bf540867e6f17d61ad961117370)':
     dependencies:
-      '@angular/cdk': 22.4.0-next.0(f75f80db52d91528c8e681e809981a66)
+      '@angular/cdk': 22.4.0-next.1(f75f80db52d91528c8e681e809981a66)
       '@angular/common': 22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(rxjs@7.8.2)
       '@angular/core': 22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3)
       '@angular/forms': 22.4.0-next.0(@angular/common@22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(rxjs@7.8.2))(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(@angular/platform-browser@22.4.0-next.0(@angular/animations@22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3)))(@angular/common@22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(rxjs@7.8.2))(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3)))(rxjs@7.8.2)
@@ -8741,7 +8741,7 @@ snapshots:
       rxjs: 7.8.2
       tslib: 2.9.1
 
-  '@angular/ng-dev@https://codeload.github.com/angular/dev-infra-private-ng-dev-builds/tar.gz/244937890a52d4e471e6a2931ce364ae76d2ce5d(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(@angular/router@22.4.0-next.0(@angular/common@22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(rxjs@7.8.2))(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(@angular/platform-browser@22.4.0-next.0(@angular/animations@22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3)))(@angular/common@22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(rxjs@7.8.2))(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3)))(rxjs@7.8.2))':
+  '@angular/ng-dev@https://codeload.github.com/angular/dev-infra-private-ng-dev-builds/tar.gz/2aef34190d4d7cdb39636bbae141f0386a0da824(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(@angular/router@22.4.0-next.0(@angular/common@22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(rxjs@7.8.2))(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(@angular/platform-browser@22.4.0-next.0(@angular/animations@22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3)))(@angular/common@22.4.0-next.0(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3))(rxjs@7.8.2))(@angular/core@22.4.0-next.0(@angular/compiler@22.4.0-next.0)(rxjs@7.8.2)(zone.js@0.16.3)))(rxjs@7.8.2))':
     dependencies:
       '@actions/core': 3.0.1
       '@conventional-changelog/git-client': 3.2.0(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.4)
