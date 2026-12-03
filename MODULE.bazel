@@ -19,21 +19,21 @@ bazel_dep(name = "aspect_rules_jasmine", version = "2.0.4")
 bazel_dep(name = "rules_angular")
 git_override(
     module_name = "rules_angular",
-    commit = "a6e335c5a0f60eca994bf83934d3fd1b33c186f0",
+    commit = "dd51f6a05409edc1a1fdf385804c83ab77657518",
     remote = "https://github.com/angular/rules_angular.git",
 )
 
 bazel_dep(name = "devinfra")
 git_override(
     module_name = "devinfra",
-    commit = "58d8c8503c6172d011f47060d2c8902bc7b15b6c",
+    commit = "c7ac63606581e675f5b48d3dbdbd459b387cf878",
     remote = "https://github.com/angular/dev-infra.git",
 )
 
 bazel_dep(name = "rules_browsers")
 git_override(
     module_name = "rules_browsers",
-    commit = "db5747820c5b48e99d4707c5562fc6eb7c649613",
+    commit = "4876673752980579838b41323747031ddfc627d2",
     remote = "https://github.com/angular/rules_browsers.git",
 )
 
