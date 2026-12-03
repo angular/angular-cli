@@ -89,6 +89,7 @@ describe('setupServer', () => {
       undefined,
       conditions,
       undefined,
+      { scripts: true, styles: true, vendor: false },
     );
   }
 

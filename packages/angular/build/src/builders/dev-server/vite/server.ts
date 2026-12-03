@@ -133,12 +133,18 @@ export function getDevServerConditions(
   };
 }
 
+interface DevServerSourcemapOptions {
+  scripts: boolean;
+  styles: boolean;
+  vendor: boolean;
+}
+
 function createSsrConfig(
   externalMetadata: DevServerExternalResultMetadata,
   serverOptions: NormalizedDevServerOptions,
   prebundleTransformer: JavaScriptTransformer,
   prebundleLoaderExtensions: RolldownLoaderOption | undefined,
-  thirdPartySourcemaps: boolean,
+  sourcemapOptions: DevServerSourcemapOptions,
   define: ApplicationBuilderInternalOptions['define'],
   target: string[],
   conditions: string[],
@@ -159,7 +165,8 @@ function createSsrConfig(
       include: externalMetadata.implicitServer,
       prebundleTransformer,
       loader: prebundleLoaderExtensions,
-      thirdPartySourcemaps,
+      thirdPartySourcemaps: sourcemapOptions.vendor,
+      scriptsSourcemaps: sourcemapOptions.scripts,
       define: {
         ...define,
         'ngServerMode': 'true',
@@ -182,9 +189,9 @@ export async function setupServer(
   prebundleLoaderExtensions: RolldownLoaderOption | undefined,
   conditions: DevServerConditions,
   define: ApplicationBuilderInternalOptions['define'],
+  sourcemapOptions: DevServerSourcemapOptions,
   extensionMiddleware?: Vite.Connect.NextHandleFunction[],
   indexHtmlTransformer?: (content: string) => Promise<string>,
-  thirdPartySourcemaps = false,
 ): Promise<Vite.InlineConfig> {
   await initializeHash();
   const { normalizePath } = (await import('vite' as string)) as typeof Vite;
@@ -218,9 +225,6 @@ export async function setupServer(
     mode: 'development',
     // We use custom as we do not rely on Vite's htmlFallbackMiddleware and indexHtmlMiddleware.
     appType: 'custom',
-    css: {
-      devSourcemap: true,
-    },
     // Ensure custom 'file' loader build option entries are handled by Vite in application code that
     // reference third-party libraries. Relative usage is handled directly by the build and not Vite.
     // Only 'file' loader entries are currently supported directly by Vite.
@@ -239,6 +243,7 @@ export async function setupServer(
     },
     dev: {
       preTransformRequests,
+      sourcemap: { css: sourcemapOptions.styles },
     },
     server: await createServerConfig(
       serverOptions,
@@ -258,7 +263,7 @@ export async function setupServer(
             serverOptions,
             prebundleTransformer,
             prebundleLoaderExtensions,
-            thirdPartySourcemaps,
+            sourcemapOptions,
             define,
             target,
             conditions.server,
@@ -283,6 +288,7 @@ export async function setupServer(
         templateUpdates,
         external: externalMetadata.explicitBrowser,
         disableViteTransport: !serverOptions.liveReload,
+        disableSourceMaps: !sourcemapOptions.scripts,
       }),
     ],
     // Browser only optimizeDeps. (This does not run for SSR dependencies).
@@ -296,7 +302,8 @@ export async function setupServer(
       include: externalMetadata.implicitBrowser,
       prebundleTransformer,
       loader: prebundleLoaderExtensions,
-      thirdPartySourcemaps,
+      thirdPartySourcemaps: sourcemapOptions.vendor,
+      scriptsSourcemaps: sourcemapOptions.scripts,
       define,
     }),
   };
