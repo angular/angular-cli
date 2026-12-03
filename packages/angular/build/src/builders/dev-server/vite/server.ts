@@ -147,6 +147,8 @@ export async function setupServer(
   extensionMiddleware?: Vite.Connect.NextHandleFunction[],
   indexHtmlTransformer?: (content: string) => Promise<string>,
   thirdPartySourcemaps = false,
+  stylesSourcemaps = true,
+  scriptsSourcemaps = true,
 ): Promise<Vite.InlineConfig> {
   await initializeHash();
   const { normalizePath } = (await import('vite' as string)) as typeof Vite;
@@ -180,9 +182,6 @@ export async function setupServer(
     mode: 'development',
     // We use custom as we do not rely on Vite's htmlFallbackMiddleware and indexHtmlMiddleware.
     appType: 'custom',
-    css: {
-      devSourcemap: true,
-    },
     // Ensure custom 'file' loader build option entries are handled by Vite in application code that
     // reference third-party libraries. Relative usage is handled directly by the build and not Vite.
     // Only 'file' loader entries are currently supported directly by Vite.
@@ -200,6 +199,7 @@ export async function setupServer(
     },
     dev: {
       preTransformRequests,
+      sourcemap: { css: stylesSourcemaps },
     },
     server: await createServerConfig(
       serverOptions,
@@ -243,6 +243,7 @@ export async function setupServer(
         templateUpdates,
         external: externalMetadata.explicitBrowser,
         disableViteTransport: !serverOptions.liveReload,
+        disableSourceMaps: !scriptsSourcemaps,
       }),
     ],
     // Browser only optimizeDeps. (This does not run for SSR dependencies).

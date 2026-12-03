@@ -18,7 +18,8 @@ export async function createAngularSsrTransformPlugin(workspaceRoot: string): Pr
     name: 'vite:angular-ssr-transform',
     enforce: 'post',
     transform(code, _id, { ssr, inMap }: { ssr?: boolean; inMap?: SourceMapInput } = {}) {
-      if (!ssr || !inMap) {
+      // Vite passes `{ mappings: '' }` when an earlier plugin returned an empty source map.
+      if (!ssr || !inMap || (inMap as { mappings?: unknown }).mappings === '') {
         return null;
       }
 
