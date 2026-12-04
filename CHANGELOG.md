@@ -1,3 +1,22 @@
+<a name="21.2.32"></a>
+
+# 21.2.32 (2026-12-04)
+
+### @angular/cli
+
+| Commit                                                                                              | Type | Description          |
+| --------------------------------------------------------------------------------------------------- | ---- | -------------------- |
+| [deaced74f](https://github.com/angular/angular-cli/commit/deaced74f1fde4852361f7069c0343d9b989a9cd) | fix  | bump yargs to 18.2.0 |
+
+### @angular/ssr
+
+| Commit                                                                                              | Type | Description                                                    |
+| --------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------------------- |
+| [93a2261e3](https://github.com/angular/angular-cli/commit/93a2261e36a487204dbd136104062b8aa7e53886) | fix  | wrap non-Error values thrown while rendering                   |
+| [a8e28f436](https://github.com/angular/angular-cli/commit/a8e28f436b6049ca07d28e8dcf5dbe3f2ca97f86) | fix  | wrap non-Error values thrown while rendering in `CommonEngine` |
+
+<!-- CHANGELOG SPLIT MARKER -->
+
 <a name="21.2.31"></a>
 
 # 21.2.31 (2026-11-23)
