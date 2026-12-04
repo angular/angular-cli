@@ -1184,4 +1184,42 @@ describe('PackageManager', () => {
       expect(age).toBe(0);
     });
   });
+
+  describe('getReleaseAgeExclude', () => {
+    it('should exclude nothing when the package manager descriptor does not support getReleaseAgeExcludeConfigCommand', async () => {
+      const pm = new PackageManager(host, '/tmp', SUPPORTED_PACKAGE_MANAGERS['bun']);
+      const isExcluded = await pm.getReleaseAgeExclude();
+      expect(isExcluded('foo', '1.0.0')).toBeFalse();
+      expect(runCommandSpy).not.toHaveBeenCalled();
+    });
+
+    it('should query and parse the pnpm minimum-release-age-exclude setting', async () => {
+      const pm = new PackageManager(host, '/tmp', SUPPORTED_PACKAGE_MANAGERS['pnpm']);
+      runCommandSpy.and.callFake((binary: string, args: readonly string[]) => {
+        if (args.includes('minimum-release-age-exclude')) {
+          return Promise.resolve({ stdout: '[\n  "foo",\n  "@scope/*"\n]', stderr: '' });
+        }
+
+        return Promise.reject(new Error('Unknown command'));
+      });
+
+      const isExcluded = await pm.getReleaseAgeExclude();
+      expect(isExcluded('foo', '1.0.0')).toBeTrue();
+      expect(isExcluded('@scope/bar', '1.0.0')).toBeTrue();
+      expect(isExcluded('bar', '1.0.0')).toBeFalse();
+      expect(runCommandSpy).toHaveBeenCalledWith(
+        'pnpm',
+        ['config', 'get', 'minimum-release-age-exclude', '--json'],
+        jasmine.anything(),
+      );
+    });
+
+    it('should exclude nothing when the command fails', async () => {
+      const pm = new PackageManager(host, '/tmp', SUPPORTED_PACKAGE_MANAGERS['pnpm']);
+      runCommandSpy.and.rejectWith(new Error('Unknown command'));
+
+      const isExcluded = await pm.getReleaseAgeExclude();
+      expect(isExcluded('foo', '1.0.0')).toBeFalse();
+    });
+  });
 });

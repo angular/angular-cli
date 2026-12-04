@@ -95,6 +95,7 @@ export class PackageManager {
   #dependencyCache: Map<string, InstalledPackage> | null = null;
   #version: string | undefined;
   #minimumReleaseAge: Promise<number> | undefined;
+  #releaseAgeExclude: Promise<(name: string, version: string) => boolean> | undefined;
   #activeTasks = 0;
   readonly #pendingTasks: (() => void)[] = [];
   readonly #maxConcurrent = 5;
@@ -865,6 +866,38 @@ export class PackageManager {
     }
 
     return 0;
+  }
+
+  /**
+   * Gets a predicate that reports whether a package version is excluded from the release age gate.
+   * @returns A promise that resolves to the predicate. It excludes nothing if no exclusions are set.
+   */
+  async getReleaseAgeExclude(): Promise<(name: string, version: string) => boolean> {
+    if (this.#releaseAgeExclude === undefined) {
+      this.#releaseAgeExclude = this.#resolveReleaseAgeExclude();
+    }
+
+    return this.#releaseAgeExclude;
+  }
+
+  /**
+   * Resolves the packages excluded from the release age gate by querying the package manager
+   * configuration and parsing the resulting setting.
+   * @returns A promise that resolves to the predicate.
+   */
+  async #resolveReleaseAgeExclude(): Promise<(name: string, version: string) => boolean> {
+    const { getReleaseAgeExcludeConfigCommand, outputParsers } = this.descriptor;
+    if (getReleaseAgeExcludeConfigCommand && outputParsers.getReleaseAgeExclude) {
+      try {
+        const { stdout } = await this.#run(getReleaseAgeExcludeConfigCommand);
+
+        return outputParsers.getReleaseAgeExclude(stdout);
+      } catch {
+        // Ignore failures and fallback to no exclusions
+      }
+    }
+
+    return () => false;
   }
 }
 

@@ -243,7 +243,12 @@ describe('UpdateResolver', () => {
     },
   };
 
-  async function resolvePlan(options: UpdateResolverOptions, minReleaseAge = 0) {
+  async function resolvePlan(
+    options: UpdateResolverOptions,
+    minReleaseAge = 0,
+    releaseAgeExclude: (name: string, version: string) => boolean = () => false,
+    planLogger: logging.LoggerApi = logger,
+  ) {
     const mockPackageManager = {
       name: 'npm',
       async getRegistryMetadata(packageName: string) {
@@ -255,9 +260,12 @@ describe('UpdateResolver', () => {
       async getMinimumReleaseAge() {
         return minReleaseAge;
       },
+      async getReleaseAgeExclude() {
+        return releaseAgeExclude;
+      },
     } as unknown as PackageManager;
 
-    return resolveUserUpdatePlan(options, mockPackageManager, logger);
+    return resolveUserUpdatePlan(options, mockPackageManager, planLogger);
   }
 
   function createMockWorkspace(
@@ -482,6 +490,126 @@ describe('UpdateResolver', () => {
     expect(planWithFilter.packagesToUpdate.get('@angular-devkit-tests/update-release-age')).toBe(
       '1.1.0',
     );
+  });
+
+  it('does not filter versions excluded from minimumReleaseAge', async () => {
+    createMockWorkspace(
+      {
+        name: 'blah',
+        dependencies: {
+          '@angular-devkit-tests/update-release-age': '1.0.0',
+        },
+      },
+      {
+        '@angular-devkit-tests/update-release-age': { version: '1.0.0' },
+      },
+    );
+
+    const plan = await resolvePlan(
+      {
+        packages: ['@angular-devkit-tests/update-release-age'],
+        workspaceRoot: tempRoot,
+      },
+      3 * 24 * 60 * 60 * 1000,
+      (name) => name === '@angular-devkit-tests/update-release-age',
+    );
+
+    expect(plan.packagesToUpdate.get('@angular-devkit-tests/update-release-age')).toBe('1.2.0');
+  });
+
+  it('warns when minimumReleaseAge holds back a requested version', async () => {
+    createMockWorkspace(
+      {
+        name: 'blah',
+        dependencies: {
+          '@angular-devkit-tests/update-release-age': '1.0.0',
+        },
+      },
+      {
+        '@angular-devkit-tests/update-release-age': { version: '1.0.0' },
+      },
+    );
+
+    const warnings: string[] = [];
+    const warnLogger = new logging.Logger('test');
+    warnLogger.subscribe((entry) => {
+      if (entry.level === 'warn') {
+        warnings.push(entry.message);
+      }
+    });
+
+    const latestPlan = await resolvePlan(
+      {
+        packages: ['@angular-devkit-tests/update-release-age'],
+        workspaceRoot: tempRoot,
+      },
+      3 * 24 * 60 * 60 * 1000,
+      undefined,
+      warnLogger,
+    );
+
+    expect(latestPlan.packagesToUpdate.get('@angular-devkit-tests/update-release-age')).toBe(
+      '1.1.0',
+    );
+
+    const exactPlan = await resolvePlan(
+      {
+        packages: ['@angular-devkit-tests/update-release-age@1.2.0'],
+        workspaceRoot: tempRoot,
+      },
+      3 * 24 * 60 * 60 * 1000,
+      undefined,
+      warnLogger,
+    );
+
+    expect(exactPlan.packagesToUpdate.size).toBe(0);
+    expect(warnings).toEqual([
+      jasmine.stringContaining(`'@angular-devkit-tests/update-release-age@1.2.0'`),
+      jasmine.stringContaining(`'@angular-devkit-tests/update-release-age@1.2.0'`),
+    ]);
+  });
+
+  it('does not warn when the requested version passes minimumReleaseAge', async () => {
+    createMockWorkspace(
+      {
+        name: 'blah',
+        dependencies: {
+          '@angular-devkit-tests/update-release-age': '1.0.0',
+        },
+      },
+      {
+        '@angular-devkit-tests/update-release-age': { version: '1.0.0' },
+      },
+    );
+
+    const warnings: string[] = [];
+    const warnLogger = new logging.Logger('test');
+    warnLogger.subscribe((entry) => {
+      if (entry.level === 'warn') {
+        warnings.push(entry.message);
+      }
+    });
+
+    await resolvePlan(
+      {
+        packages: ['@angular-devkit-tests/update-release-age'],
+        workspaceRoot: tempRoot,
+      },
+      3 * 24 * 60 * 60 * 1000,
+      (name) => name === '@angular-devkit-tests/update-release-age',
+      warnLogger,
+    );
+    await resolvePlan(
+      {
+        packages: ['@angular-devkit-tests/update-release-age@1.1.0'],
+        workspaceRoot: tempRoot,
+      },
+      3 * 24 * 60 * 60 * 1000,
+      undefined,
+      warnLogger,
+    );
+
+    expect(warnings).toEqual([]);
   });
 
   it('correctly keeps packageGroup version when updating alongside peer dependencies', async () => {

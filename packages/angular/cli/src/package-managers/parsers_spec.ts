@@ -15,6 +15,7 @@ import {
   parseNpmLikeManifest,
   parseNpmLikeMetadata,
   parsePnpmReleaseAge,
+  parsePnpmReleaseAgeExclude,
   parseYarnClassicDependencies,
   parseYarnClassicError,
   parseYarnClassicManifest,
@@ -853,6 +854,43 @@ project node_modules
 
     it('should return 0 for invalid inputs', () => {
       expect(parsePnpmReleaseAge('abc', '10.15.0')).toBe(0);
+    });
+  });
+
+  describe('parsePnpmReleaseAgeExclude', () => {
+    it('should exclude every version of a listed package', () => {
+      const isExcluded = parsePnpmReleaseAgeExclude('["foo", "@scope/bar"]');
+      expect(isExcluded('foo', '1.0.0')).toBeTrue();
+      expect(isExcluded('@scope/bar', '2.0.0-rc.0')).toBeTrue();
+      expect(isExcluded('foobar', '1.0.0')).toBeFalse();
+      expect(isExcluded('@scope/baz', '1.0.0')).toBeFalse();
+    });
+
+    it('should match name patterns', () => {
+      const isExcluded = parsePnpmReleaseAgeExclude('["@scope/*", "lib-?"]');
+      expect(isExcluded('@scope/bar', '1.0.0')).toBeTrue();
+      expect(isExcluded('lib-a', '1.0.0')).toBeTrue();
+      expect(isExcluded('lib-ab', '1.0.0')).toBeFalse();
+      expect(isExcluded('@other/bar', '1.0.0')).toBeFalse();
+    });
+
+    it('should only exclude the listed versions of a package', () => {
+      const isExcluded = parsePnpmReleaseAgeExclude('["foo@1.0.0 || 1.0.1", "@scope/bar@2.0.0"]');
+      expect(isExcluded('foo', '1.0.0')).toBeTrue();
+      expect(isExcluded('foo', '1.0.1')).toBeTrue();
+      expect(isExcluded('foo', '1.0.2')).toBeFalse();
+      expect(isExcluded('@scope/bar', '2.0.0')).toBeTrue();
+      expect(isExcluded('@scope/bar', '2.0.1')).toBeFalse();
+    });
+
+    it('should accept a single string value', () => {
+      const isExcluded = parsePnpmReleaseAgeExclude('"foo"');
+      expect(isExcluded('foo', '1.0.0')).toBeTrue();
+    });
+
+    it('should exclude nothing when the setting is not set', () => {
+      expect(parsePnpmReleaseAgeExclude('')('foo', '1.0.0')).toBeFalse();
+      expect(parsePnpmReleaseAgeExclude('undefined')('foo', '1.0.0')).toBeFalse();
     });
   });
 
