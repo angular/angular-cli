@@ -23,10 +23,13 @@ import { OutputHashing } from '../application/schema';
 import { AngularAssetsMiddleware } from './assets-middleware';
 import { createInstrumentationFilter, getInstrumentationExcludedPaths } from './coverage';
 import { getBaseKarmaOptions } from './karma-config';
-import { NormalizedKarmaBuilderOptions, normalizeOptions } from './options';
+import {
+  KarmaBuilderInternalOptions,
+  NormalizedKarmaBuilderOptions,
+  normalizeOptions,
+} from './options';
 import { AngularPolyfillsPlugin } from './polyfills-plugin';
 import { injectKarmaReporter } from './progress-reporter';
-import { Schema as KarmaBuilderOptions } from './schema';
 import {
   collectEntrypoints,
   first,
@@ -49,7 +52,7 @@ class ApplicationBuildError extends Error {
 }
 
 export function execute(
-  options: KarmaBuilderOptions,
+  options: KarmaBuilderInternalOptions,
   context: BuilderContext,
   transforms?: KarmaBuilderTransformsOptions,
 ): AsyncIterable<BuilderOutput> {
@@ -184,6 +187,7 @@ async function setupBuildOptions(
     tsConfig: options.tsConfig,
     outputPath,
     preserveSymlinks: options.preserveSymlinks,
+    conditions: options.conditions,
     aot: options.aot,
     index: false,
     outputHashing: OutputHashing.None,

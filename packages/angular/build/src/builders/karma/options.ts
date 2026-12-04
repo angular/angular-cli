@@ -8,11 +8,19 @@
 
 import type { BuilderContext } from '@angular-devkit/architect';
 import { resolve } from 'node:path';
+import type { ApplicationBuilderInternalOptions } from '../application/options';
 import { Schema as KarmaBuilderOptions } from './schema';
+
+/**
+ * Karma builder options that are not part of the builder schema.
+ * They are set by the unit-test builder from the build target.
+ */
+export type KarmaBuilderInternalOptions = KarmaBuilderOptions &
+  Pick<ApplicationBuilderInternalOptions, 'conditions'>;
 
 export type NormalizedKarmaBuilderOptions = ReturnType<typeof normalizeOptions>;
 
-export function normalizeOptions(context: BuilderContext, options: KarmaBuilderOptions) {
+export function normalizeOptions(context: BuilderContext, options: KarmaBuilderInternalOptions) {
   const {
     sourceMap,
     karmaConfig,
