@@ -57,6 +57,7 @@ interface VitestConfigPluginOptions {
   watch: boolean;
   isolate: boolean | undefined;
   preserveSymlinks?: boolean;
+  conditions?: string[];
 
   /** Vitest project options from the `runnerArgs` builder option. */
   runnerArgOptions?: Record<string, unknown>;
@@ -285,7 +286,13 @@ export async function createVitestConfigPlugin(
         },
         resolve: {
           mainFields: ['es2020', 'module', 'main'],
-          conditions: ['es2015', 'es2020', 'module', ...(browser ? ['browser'] : [])],
+          // Custom build conditions replace the default `module` condition, as they do in the build.
+          conditions: [
+            'es2015',
+            'es2020',
+            ...(options.conditions ?? ['module']),
+            ...(browser ? ['browser'] : []),
+          ],
           preserveSymlinks: options.preserveSymlinks,
         },
       };
