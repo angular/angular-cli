@@ -1,9 +1,15 @@
 import { appendFile } from 'node:fs/promises';
 import { createProjectFromAsset } from '../../utils/assets';
-import { expectFileMatchToExist } from '../../utils/fs';
+import { deleteFile, expectFileMatchToExist, expectFileToExist, writeFile } from '../../utils/fs';
 import { getActivePackageManager } from '../../utils/packages';
 import { ng, noSilentNg } from '../../utils/process';
-import { isPrereleaseCli, useCIChrome, useCIDefaults, getNgCLIVersion } from '../../utils/project';
+import {
+  isPrereleaseCli,
+  updateJsonFile,
+  useCIChrome,
+  useCIDefaults,
+  getNgCLIVersion,
+} from '../../utils/project';
 import { executeBrowserTest } from '../../utils/puppeteer';
 
 export default async function () {
@@ -69,7 +75,20 @@ export default async function () {
 
   // NB: `ng update @angular/cli` will still cause `@angular/core` packages to be updated therefore we still test updating the core package without running the command.
 
+  // The final install of `ng update` must run lifecycle scripts, such as the project's own `postinstall`.
+  await writeFile(
+    'postinstall-marker.js',
+    `require('node:fs').writeFileSync('postinstall-ran.txt', 'yes');`,
+  );
+  await updateJsonFile('package.json', (json) => {
+    json.scripts ??= {};
+    json.scripts.postinstall = 'node postinstall-marker.js';
+  });
+
   await ng('update', '@angular/cli', ...extraUpdateArgs);
+
+  await expectFileToExist('postinstall-ran.txt');
+  await deleteFile('postinstall-ran.txt');
 
   // Setup testing to use CI Chrome.
   await useCIChrome('twenty-project', './');
