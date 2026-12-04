@@ -872,6 +872,44 @@ async function checkCatalogUpdates(
   }
 }
 
+/**
+ * Warns about requested packages whose newest matching version is held back by the
+ * minimum release age, as the update would otherwise skip it without any notice.
+ */
+function warnHeldBackByReleaseAge(
+  requestedPackages: ReadonlyMap<string, VersionRange>,
+  packageInfoMap: ReadonlyMap<string, PackageInfo>,
+  registryClient: RegistryClient,
+  next: boolean,
+  logger: logging.LoggerApi,
+): void {
+  for (const [name, range] of requestedPackages) {
+    const info = packageInfoMap.get(name);
+    if (!info) {
+      continue;
+    }
+
+    const metadata = info.npmPackageJson;
+    const distTags = metadata['dist-tags'] ?? {};
+    const version =
+      distTags[range] ??
+      (range === 'next' ? distTags['latest'] : undefined) ??
+      semver.maxSatisfying(metadata.versions, range, { includePrerelease: next || undefined });
+
+    if (
+      version &&
+      semver.gt(version, info.installed.version) &&
+      !isReleaseAgeSatisfied(registryClient, metadata, version)
+    ) {
+      const minutes = Math.ceil(registryClient.minReleaseAge / 60000);
+      logger.warn(
+        `Package '${name}@${version}' was published less than ${minutes} minutes ago and is ` +
+          `held back by the minimum release age setting of the package manager.`,
+      );
+    }
+  }
+}
+
 async function createRegistryClient(
   packageManager: PackageManager,
   logger: logging.LoggerApi,
@@ -960,6 +998,7 @@ export async function resolveUserUpdatePlan(
   );
 
   const packages = _buildPackageList(options, npmDeps, logger);
+  const requestedPackages = new Map(packages);
 
   const getOrFetchPackageMetadata = async (
     packageName: string,
@@ -1053,6 +1092,13 @@ export async function resolveUserUpdatePlan(
 
   if (packages.size > 0) {
     if (!(options.migrateOnly && options.from && options.packages)) {
+      warnHeldBackByReleaseAge(
+        requestedPackages,
+        packageInfoMap,
+        registryClient,
+        !!options.next,
+        logger,
+      );
       const sublog = new logging.LevelCapLogger('validation', logger.createChild(''), 'warn');
       _validateUpdatePackages(packageInfoMap, !!options.force, !!options.next, sublog);
 
