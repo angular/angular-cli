@@ -23,6 +23,7 @@ import {
   loadPostcssConfiguration,
 } from '../../utils/postcss-configuration';
 import { getProjectRootPaths, normalizeDirectoryPath } from '../../utils/project-metadata';
+import { resolveCustomConditions } from '../../utils/resolve-conditions';
 import { createProjectResolver } from '../../utils/resolve-project';
 import { addTrailingSlash, joinUrlParts, stripLeadingSlash } from '../../utils/url';
 import {
@@ -560,7 +561,7 @@ export async function normalizeOptions(
     security,
     templateUpdates: !!options.templateUpdates,
     incrementalResults: !!options.incrementalResults,
-    customConditions: options.conditions,
+    customConditions: resolveCustomConditions(options),
     frameworkVersion: await findFrameworkVersion(projectRoot),
   };
 }

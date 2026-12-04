@@ -9,6 +9,7 @@
 import type { BuilderContext, BuilderOutput } from '@angular-devkit/architect';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { resolveCustomConditions } from '../../../../utils/resolve-conditions';
 import type { ApplicationBuilderInternalOptions } from '../../../application/options';
 import type { KarmaBuilderTransformsOptions } from '../../../karma';
 import type { KarmaBuilderInternalOptions } from '../../../karma/options';
@@ -111,7 +112,7 @@ export class KarmaExecutor implements TestExecutor {
       watch: unitTestOptions.watch,
       poll: buildTargetOptions.poll,
       preserveSymlinks: unitTestOptions.preserveSymlinks ?? buildTargetOptions.preserveSymlinks,
-      conditions: buildTargetOptions.conditions,
+      conditions: resolveCustomConditions(buildTargetOptions),
       browsers: unitTestOptions.browsers?.join(','),
       codeCoverage: unitTestOptions.coverage.enabled,
       codeCoverageExclude: unitTestOptions.coverage.exclude,

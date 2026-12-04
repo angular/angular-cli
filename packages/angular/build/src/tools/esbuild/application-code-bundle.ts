@@ -14,6 +14,7 @@ import { Platform } from '../../builders/application/schema';
 import { allowMangle } from '../../utils/environment-options';
 import { calculateHash } from '../../utils/hash';
 import { toPosixPath } from '../../utils/path';
+import { getDefaultConditions } from '../../utils/resolve-conditions';
 import {
   SERVER_APP_ENGINE_MANIFEST_FILENAME,
   SERVER_APP_MANIFEST_FILENAME,
@@ -602,7 +603,7 @@ function getEsBuildCommonOptions(options: NormalizedApplicationBuildOptions): Bu
     conditions.push(...customConditions);
   } else {
     // Include default conditions
-    conditions.push('module', optimizationOptions.scripts ? 'production' : 'development');
+    conditions.push(...getDefaultConditions(optimizationOptions.scripts));
   }
 
   const plugins: Plugin[] = [

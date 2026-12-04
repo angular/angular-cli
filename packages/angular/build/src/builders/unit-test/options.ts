@@ -12,6 +12,7 @@ import path from 'node:path';
 import { normalizeCacheOptions } from '../../utils/normalize-cache';
 import { canonicalizePath, toPosixPath } from '../../utils/path';
 import { getProjectRootPaths } from '../../utils/project-metadata';
+import { resolveCustomConditions } from '../../utils/resolve-conditions';
 import { isTTY } from '../../utils/tty';
 import { Runner, type Schema as UnitTestBuilderOptions } from './schema';
 
@@ -57,9 +58,7 @@ export async function normalizeOptions(
       ? buildTargetOptions.preserveSymlinks
       : process.execArgv.includes('--preserve-symlinks');
 
-  const conditions = Array.isArray(buildTargetOptions?.conditions)
-    ? buildTargetOptions.conditions.filter((c): c is string => typeof c === 'string')
-    : undefined;
+  const conditions = buildTargetOptions && resolveCustomConditions(buildTargetOptions);
 
   // Setup base paths based on workspace root and project information
   const workspaceRoot = canonicalizePath(context.workspaceRoot);
