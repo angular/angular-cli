@@ -58,7 +58,7 @@ export async function normalizeOptions(
       : process.execArgv.includes('--preserve-symlinks');
 
   const conditions = Array.isArray(buildTargetOptions?.conditions)
-    ? (buildTargetOptions.conditions as string[])
+    ? buildTargetOptions.conditions.filter((c): c is string => typeof c === 'string')
     : undefined;
 
   // Setup base paths based on workspace root and project information
