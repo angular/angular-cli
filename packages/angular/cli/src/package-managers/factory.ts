@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { major } from 'semver';
 import { discover } from './discovery';
-import { Host, NodeJS_HOST } from './host';
+import { type Host, NodeJS_HOST } from './host';
 import { Logger } from './logger';
 import { PackageManager } from './package-manager';
 import { PackageManagerName, SUPPORTED_PACKAGE_MANAGERS } from './package-manager-descriptor';
@@ -120,9 +120,12 @@ async function determinePackageManager(
  * Creates a new `PackageManager` instance for a given project.
  *
  * This function is the main entry point for the package manager abstraction.
- * It will determine, verify, and instantiate the correct package manager.
+ * It will determine and instantiate the correct package manager. It does not run the
+ * package manager: the binary is verified the first time a command needs it, unless
+ * a version is configured or it is a dry run.
  *
  * @param options An object containing the options for creating the package manager.
+ * The optional `host` is used to access the file system and run commands, and defaults to Node.js.
  * @returns A promise that resolves to a new `PackageManager` instance.
  */
 export async function createPackageManager(options: {
@@ -131,13 +134,19 @@ export async function createPackageManager(options: {
   logger?: Logger;
   dryRun?: boolean;
   tempDirectory?: string;
+  host?: Host;
 }): Promise<PackageManager> {
-  const { cwd, configuredPackageManager, logger, dryRun, tempDirectory } = options;
-  const host = NodeJS_HOST;
+  const {
+    cwd,
+    configuredPackageManager,
+    logger,
+    dryRun,
+    tempDirectory,
+    host = NodeJS_HOST,
+  } = options;
 
   const result = await determinePackageManager(host, cwd, configuredPackageManager, logger, dryRun);
-  const { name, source } = result;
-  let { version } = result;
+  const { name, source, version } = result;
 
   const descriptor = SUPPORTED_PACKAGE_MANAGERS[name];
   if (!descriptor) {
@@ -145,22 +154,17 @@ export async function createPackageManager(options: {
   }
 
   // Do not verify if the package manager is installed during a dry run.
-  let initializationError: Error | undefined;
+  // Otherwise it is verified on first use, so commands that do not run it do not wait for it.
+  let notInstalledMessage: string | undefined;
   if (!dryRun && !version) {
-    try {
-      version = await getPackageManagerVersion(host, cwd, name, logger);
-    } catch {
-      if (source === 'default') {
-        initializationError = new Error(
-          `'${DEFAULT_PACKAGE_MANAGER}' was selected as the default package manager, but it is not installed or` +
-            ` cannot be found in the PATH. Please install '${DEFAULT_PACKAGE_MANAGER}' to continue.`,
-        );
-      } else {
-        initializationError = new Error(
-          `The project is configured to use '${name}', but it is not installed or cannot be` +
-            ` found in the PATH. Please install '${name}' to continue.`,
-        );
-      }
+    if (source === 'default') {
+      notInstalledMessage =
+        `'${DEFAULT_PACKAGE_MANAGER}' was selected as the default package manager, but it is not installed or` +
+        ` cannot be found in the PATH. Please install '${DEFAULT_PACKAGE_MANAGER}' to continue.`;
+    } else {
+      notInstalledMessage =
+        `The project is configured to use '${name}', but it is not installed or cannot be` +
+        ` found in the PATH. Please install '${name}' to continue.`;
     }
   }
 
@@ -169,7 +173,7 @@ export async function createPackageManager(options: {
     logger,
     tempDirectory,
     version,
-    initializationError,
+    notInstalledMessage,
   });
 
   logger?.debug(`Successfully created PackageManager for '${name}'.`);
