@@ -106,8 +106,11 @@ function createSsrConfig(
   thirdPartySourcemaps: boolean,
   define: ApplicationBuilderInternalOptions['define'],
   target: string[],
+  conditions: string[] | undefined,
 ): Vite.SSROptions {
   return {
+    // Prebundle with the same conditions as the server build.
+    resolve: conditions ? { conditions: ['node', ...conditions] } : undefined,
     // Note: `true` and `/.*/` have different sematics. When true, the `external` option is ignored.
     noExternal: /.*/,
     // Exclude any Node.js built in module and provided dependencies (currently build defined externals)
@@ -147,6 +150,7 @@ export async function setupServer(
   extensionMiddleware?: Vite.Connect.NextHandleFunction[],
   indexHtmlTransformer?: (content: string) => Promise<string>,
   thirdPartySourcemaps = false,
+  conditions?: string[],
 ): Promise<Vite.InlineConfig> {
   await initializeHash();
   const { normalizePath } = (await import('vite' as string)) as typeof Vite;
@@ -196,6 +200,8 @@ export async function setupServer(
     base: serverOptions.servePath,
     resolve: {
       mainFields: ['es2020', 'browser', 'module', 'main'],
+      // Prebundle with the same conditions as the browser build.
+      conditions: conditions ? ['browser', ...conditions] : undefined,
       preserveSymlinks,
     },
     dev: {
@@ -222,6 +228,7 @@ export async function setupServer(
             thirdPartySourcemaps,
             define,
             target,
+            conditions,
           ),
     plugins: [
       createAngularSetupMiddlewaresPlugin({

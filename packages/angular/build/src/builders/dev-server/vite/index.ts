@@ -437,6 +437,7 @@ export async function* serveWithVite(
         extensions?.middleware,
         transformers?.indexHtml,
         thirdPartySourcemaps,
+        browserOptions.conditions,
       );
 
       server = await createServer(serverConfiguration);
