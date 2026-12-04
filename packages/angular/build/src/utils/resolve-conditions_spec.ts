@@ -36,4 +36,28 @@ describe('resolveCustomConditions', () => {
       'my-condition',
     ]);
   });
+
+  it('should add the default conditions when keepDefaultConditions is set', () => {
+    expect(
+      resolveCustomConditions({
+        conditions: ['my-condition'],
+        keepDefaultConditions: true,
+        optimization: false,
+      }),
+    ).toEqual(['module', 'development', 'my-condition']);
+  });
+
+  it('should add the production condition when keepDefaultConditions is set and scripts are optimized', () => {
+    expect(
+      resolveCustomConditions({
+        conditions: ['my-condition'],
+        keepDefaultConditions: true,
+        optimization: { scripts: true },
+      }),
+    ).toEqual(['module', 'production', 'my-condition']);
+  });
+
+  it('should return undefined when keepDefaultConditions is set without conditions', () => {
+    expect(resolveCustomConditions({ keepDefaultConditions: true })).toBeUndefined();
+  });
 });

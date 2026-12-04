@@ -112,7 +112,8 @@ export class KarmaExecutor implements TestExecutor {
       watch: unitTestOptions.watch,
       poll: buildTargetOptions.poll,
       preserveSymlinks: unitTestOptions.preserveSymlinks ?? buildTargetOptions.preserveSymlinks,
-      conditions: resolveCustomConditions(buildTargetOptions),
+      // Karma test builds are not optimized.
+      conditions: resolveCustomConditions({ ...buildTargetOptions, optimization: false }),
       browsers: unitTestOptions.browsers?.join(','),
       codeCoverage: unitTestOptions.coverage.enabled,
       codeCoverageExclude: unitTestOptions.coverage.exclude,

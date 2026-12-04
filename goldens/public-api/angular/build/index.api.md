@@ -43,6 +43,7 @@ export type ApplicationBuilderOptions = {
     i18nMissingTranslation?: I18NTranslation;
     index?: IndexUnion;
     inlineStyleLanguage?: InlineStyleLanguage;
+    keepDefaultConditions?: boolean;
     loader?: {
         [key: string]: any;
     };
