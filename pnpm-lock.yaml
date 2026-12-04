@@ -419,8 +419,8 @@ importers:
         specifier: ^3.0.0
         version: 3.10.1
       puppeteer:
-        specifier: 25.19.0
-        version: 25.19.0(bufferutil@4.2.0)(utf-8-validate@6.1.0)
+        specifier: 26.0.0
+        version: 26.0.0(bufferutil@4.2.0)(utf-8-validate@6.1.0)
       quicktype-core:
         specifier: 26.0.0
         version: 26.0.0
@@ -3345,8 +3345,8 @@ packages:
   '@protobufjs/utf8@1.1.2':
     resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
 
-  '@puppeteer/browsers@3.3.0':
-    resolution: {integrity: sha512-ZiOVHQ5KmsinwZJMwRc/a3xsGHbi9dRuAyf2gq4i9J5vRaI4r7SSIaJUniF1JVClG+qNoVdtBBWfL08N9Oib6g==}
+  '@puppeteer/browsers@3.3.1':
+    resolution: {integrity: sha512-uPUGYSnpCmCbCgY+eGXeneCDeLmNOjNxeyyXhxPyYRg/E6ZKQqsNDB+njfrtFqRuv3I/n/Gt1xNc+yeqatR3Xw==}
     engines: {node: '>=22.12.0'}
     hasBin: true
     peerDependencies:
@@ -7292,12 +7292,12 @@ packages:
     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
     engines: {node: '>=6'}
 
-  puppeteer-core@25.19.0:
-    resolution: {integrity: sha512-F4pw8kpSczJS3TCHBw7/qskDxv4cMj09oOv7BwhHGYOerxLF1Sk2t4tpWlLvy6Vx/mM6TuqkDj4j0j3PRN1FiA==}
+  puppeteer-core@26.0.0:
+    resolution: {integrity: sha512-GNnGKv4g7uXepoXMsQGt8ghgongs9MKF/lzN5RDlbpEY0IOY9G46NfHZmw1IcEUyB9ufeAZh+PZ6NdvJkHzvBQ==}
     engines: {node: '>=22.12.0'}
 
-  puppeteer@25.19.0:
-    resolution: {integrity: sha512-38yJg6bAi6TOfQr/UTKllIVfm5zMWxBzURETCF3mzSylKQr9yUMyLz7YMl2yJCgfkJfhRl+j0qeKtm++X4J68w==}
+  puppeteer@26.0.0:
+    resolution: {integrity: sha512-68uLqSYpk1DZ2sSjmlrmnPIACEbyRYSyuKOhl0pCFXcR49wZ5YzaAHBdBnUMwOGj4JBQZcuzWg0+Xz9MLy5F0w==}
     engines: {node: '>=22.12.0'}
     hasBin: true
 
@@ -11389,7 +11389,7 @@ snapshots:
 
   '@protobufjs/utf8@1.1.2': {}
 
-  '@puppeteer/browsers@3.3.0':
+  '@puppeteer/browsers@3.3.1':
     dependencies:
       modern-tar: 0.8.7
       yargs: 18.2.0
@@ -15686,9 +15686,9 @@ snapshots:
 
   punycode@2.3.1: {}
 
-  puppeteer-core@25.19.0(bufferutil@4.2.0)(utf-8-validate@6.1.0):
+  puppeteer-core@26.0.0(bufferutil@4.2.0)(utf-8-validate@6.1.0):
     dependencies:
-      '@puppeteer/browsers': 3.3.0
+      '@puppeteer/browsers': 3.3.1
       chromium-bidi: 157.0.8090-0(devtools-protocol@0.0.1724436)
       devtools-protocol: 0.0.1724436
       typed-query-selector: 2.12.4
@@ -15700,13 +15700,13 @@ snapshots:
       - utf-8-validate
       - yauzl
 
-  puppeteer@25.19.0(bufferutil@4.2.0)(utf-8-validate@6.1.0):
+  puppeteer@26.0.0(bufferutil@4.2.0)(utf-8-validate@6.1.0):
     dependencies:
-      '@puppeteer/browsers': 3.3.0
+      '@puppeteer/browsers': 3.3.1
       chromium-bidi: 157.0.8090-0(devtools-protocol@0.0.1724436)
       devtools-protocol: 0.0.1724436
       lilconfig: 3.1.5
-      puppeteer-core: 25.19.0(bufferutil@4.2.0)(utf-8-validate@6.1.0)
+      puppeteer-core: 26.0.0(bufferutil@4.2.0)(utf-8-validate@6.1.0)
       typed-query-selector: 2.12.4
     transitivePeerDependencies:
       - bufferutil
