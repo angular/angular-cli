@@ -68,4 +68,11 @@ describe('setupServer', () => {
 
     expect(config.ssr?.resolve?.conditions).toEqual(['node', 'my-condition']);
   });
+
+  it('should keep an empty conditions list instead of using the Vite defaults', async () => {
+    const config = await createConfig(ServerSsrMode.InternalSsrMiddleware, []);
+
+    expect(config.resolve?.conditions).toEqual(['browser']);
+    expect(config.ssr?.resolve?.conditions).toEqual(['node']);
+  });
 });
