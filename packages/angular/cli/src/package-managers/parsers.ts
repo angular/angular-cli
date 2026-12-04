@@ -1041,7 +1041,8 @@ export function parsePnpmReleaseAgeExclude(
           : entry
               .slice(versionIndex + 1)
               .split('||')
-              .map((version) => valid(version.trim())),
+              .map((version) => valid(version.trim()))
+              .filter((version) => version !== null),
     };
   });
 
