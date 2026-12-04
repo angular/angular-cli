@@ -18,6 +18,7 @@ import { ServerSsrMode } from '../../../tools/vite/plugins';
 import { updateExternalMetadata } from '../../../tools/vite/utils';
 import { normalizeSourceMaps } from '../../../utils';
 import { useComponentStyleHmr, useComponentTemplateHmr } from '../../../utils/environment-options';
+import { resolveCustomConditions } from '../../../utils/resolve-conditions';
 import { Result, ResultKind } from '../../application/results';
 import { OutputHashing } from '../../application/schema';
 import {
@@ -437,6 +438,7 @@ export async function* serveWithVite(
         extensions?.middleware,
         transformers?.indexHtml,
         thirdPartySourcemaps,
+        resolveCustomConditions(browserOptions),
       );
 
       server = await createServer(serverConfiguration);

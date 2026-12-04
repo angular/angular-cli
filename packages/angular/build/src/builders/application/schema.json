@@ -307,6 +307,11 @@
         "type": "string"
       }
     },
+    "keepDefaultConditions": {
+      "description": "Keep the default conditions ('module' and 'development'/'production') when custom `conditions` are set, instead of replacing them.",
+      "type": "boolean",
+      "default": false
+    },
     "fileReplacements": {
       "description": "Replace compilation source files with other compilation source files in the build.",
       "type": "array",
