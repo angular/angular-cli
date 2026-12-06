@@ -7,13 +7,14 @@
  */
 
 import type { OnLoadResult, PluginBuild } from 'esbuild';
-import { normalize } from 'node:path';
+import { normalize, sep } from 'node:path';
 
 export interface LoadResultCache {
   get(path: string): OnLoadResult | Promise<OnLoadResult | undefined> | undefined;
   put(path: string, result: OnLoadResult): Promise<void>;
   invalidate(path: string): boolean;
   readonly watchFiles: ReadonlyArray<string>;
+  readonly watchDirs?: ReadonlyArray<string>;
 }
 
 export function createCachedLoad(
@@ -52,6 +53,8 @@ export class MemoryLoadResultCache implements LoadResultCache {
   #loadResults = new Map<string, OnLoadResult>();
   #fileDependencies = new Map<string, Set<string>>();
   #watchFilesPerKey = new Map<string, ReadonlyArray<string>>();
+  #directoryDependencies = new Map<string, Set<string>>();
+  #watchDirsPerKey = new Map<string, ReadonlyArray<string>>();
 
   get(path: string): OnLoadResult | undefined {
     return this.#loadResults.get(path);
@@ -66,7 +69,13 @@ export class MemoryLoadResultCache implements LoadResultCache {
           new Set([...(result.watchFiles ?? []), ...previousWatchFiles]),
         );
       }
+      const previousWatchDirs = this.#watchDirsPerKey.get(path);
+      if (previousWatchDirs) {
+        result.watchDirs = Array.from(new Set([...(result.watchDirs ?? []), ...previousWatchDirs]));
+      }
     }
+
+    this.#updateDirectoryDependencies(path, result.watchDirs);
 
     const currentNormalizedWatchFiles = new Set(result.watchFiles?.map(normalize) ?? []);
 
@@ -107,17 +116,61 @@ export class MemoryLoadResultCache implements LoadResultCache {
     }
   }
 
+  #updateDirectoryDependencies(path: string, watchDirs: ReadonlyArray<string> | undefined): void {
+    const currentDirs = new Set(watchDirs?.map(normalize) ?? []);
+
+    // Clean up any previous directory dependencies that are no longer referenced
+    for (const dir of this.#watchDirsPerKey.get(path) ?? []) {
+      if (!currentDirs.has(dir)) {
+        const affected = this.#directoryDependencies.get(dir);
+        affected?.delete(path);
+        if (affected?.size === 0) {
+          this.#directoryDependencies.delete(dir);
+        }
+      }
+    }
+
+    if (currentDirs.size === 0) {
+      this.#watchDirsPerKey.delete(path);
+
+      return;
+    }
+
+    this.#watchDirsPerKey.set(path, [...currentDirs]);
+    for (const dir of currentDirs) {
+      let affected = this.#directoryDependencies.get(dir);
+      if (affected === undefined) {
+        affected = new Set();
+        this.#directoryDependencies.set(dir, affected);
+      }
+      affected.add(path);
+    }
+  }
+
   invalidate(path: string): boolean {
+    let invalidated = false;
+
     const affectedPaths = this.#fileDependencies.get(path);
-    if (!affectedPaths) {
-      return false;
+    if (affectedPaths) {
+      for (const affected of affectedPaths) {
+        this.#loadResults.delete(affected);
+      }
+      invalidated = true;
     }
 
-    for (const affected of affectedPaths) {
-      this.#loadResults.delete(affected);
+    // Results that declared a directory in `watchDirs` depend on its contents, so a file
+    // added to (or removed from) the directory must regenerate them. The loop only runs
+    // over directory dependencies, so caches without any stay a single map lookup.
+    for (const [dir, affected] of this.#directoryDependencies) {
+      if (path.startsWith(dir.endsWith(sep) ? dir : dir + sep)) {
+        for (const key of affected) {
+          this.#loadResults.delete(key);
+        }
+        invalidated = true;
+      }
     }
 
-    return true;
+    return invalidated;
   }
 
   get watchFiles(): string[] {
@@ -126,9 +179,15 @@ export class MemoryLoadResultCache implements LoadResultCache {
     return [...this.#fileDependencies.keys()];
   }
 
+  get watchDirs(): string[] {
+    return [...this.#directoryDependencies.keys()];
+  }
+
   clear(): void {
     this.#loadResults.clear();
     this.#fileDependencies.clear();
     this.#watchFilesPerKey.clear();
+    this.#directoryDependencies.clear();
+    this.#watchDirsPerKey.clear();
   }
 }

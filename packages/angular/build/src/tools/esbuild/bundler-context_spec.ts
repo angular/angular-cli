@@ -7,7 +7,7 @@
  */
 
 import assert from 'node:assert';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BundlerContext } from './bundler-context';
 import { MemoryLoadResultCache, createCachedLoad } from './load-result-cache';
@@ -159,6 +159,54 @@ describe('BundlerContext', () => {
       expect(resultA2).not.toBe(resultA1);
       assert(!resultA2.errors);
       expect(resultA2.outputFiles[0].text).toContain('green');
+    });
+
+    it('should invalidate when a file is added to a directory dependency', async () => {
+      const workspaceDir = await mkdtemp(join(tempRoot, 'watch-dirs-'));
+      const sourcesDir = join(workspaceDir, 'sources');
+      const stylesPath = join(workspaceDir, 'styles.css');
+      await mkdir(sourcesDir);
+      await writeFile(stylesPath, '.a { color: red; }');
+
+      const createCssContext = (watchDirs?: string[]) =>
+        new BundlerContext(workspaceDir, /* incremental */ true, (loadCache) => ({
+          absWorkingDir: workspaceDir,
+          bundle: true,
+          entryPoints: [stylesPath],
+          outdir: workspaceDir,
+          plugins: [
+            {
+              name: 'test-watch-dirs-css',
+              setup(build) {
+                build.onLoad(
+                  { filter: /\.css$/ },
+                  createCachedLoad(loadCache, async (args) => ({
+                    contents: await readFile(args.path, 'utf8'),
+                    loader: 'css',
+                    watchDirs,
+                  })),
+                );
+              },
+            },
+          ],
+        }));
+
+      const context = createCssContext([sourcesDir]);
+      const unrelatedContext = createCssContext();
+
+      const result = await context.bundle();
+      const unrelatedResult = await unrelatedContext.bundle();
+      expect(result.errors).toBeUndefined();
+      expect(unrelatedResult.errors).toBeUndefined();
+      expect(context.watchFiles).toContain(sourcesDir);
+
+      const addedFile = join(sourcesDir, 'nested', 'added.html');
+      expect(unrelatedContext.invalidate([addedFile])).toBeFalse();
+      expect(context.invalidate([join(workspaceDir, 'sources-other', 'added.html')])).toBeFalse();
+      expect(context.invalidate([addedFile])).toBeTrue();
+
+      expect(await unrelatedContext.bundle()).toBe(unrelatedResult);
+      expect(await context.bundle()).not.toBe(result);
     });
 
     it('should work when watchFiles is smaller than changed files', () => {
