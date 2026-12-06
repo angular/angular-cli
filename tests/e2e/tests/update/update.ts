@@ -89,6 +89,10 @@ export default async function () {
 
   await expectFileToExist('postinstall-ran.txt');
   await deleteFile('postinstall-ran.txt');
+  await deleteFile('postinstall-marker.js');
+  await updateJsonFile('package.json', (json) => {
+    delete json.scripts?.postinstall;
+  });
 
   // Setup testing to use CI Chrome.
   await useCIChrome('twenty-project', './');
