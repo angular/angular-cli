@@ -27,23 +27,20 @@ export const VALID_PORT_REGEX = /^\d+$/;
 export const VALID_PROTO_REGEX = /^https?$/i;
 
 /**
- * RFC 9110 Section 5.6.2 `tchar` pattern matching a single HTTP token character.
+ * RFC 9110 Section 5.6.2 HTTP `token` pattern for `Forwarded` parameter names.
  */
-const TOKEN_CHAR_REGEX = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]$/;
+const TOKEN_REGEX = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
 /**
- * Parser states for the leftmost RFC 7239 `forwarded-element`.
+ * Characters disallowed in unquoted `Forwarded` parameter values (quotes, backslashes, whitespace).
  */
-enum ForwardedParserState {
-  KeyStart,
-  Key,
-  KeyEnd,
-  ValueStart,
-  ValueUnquoted,
-  ValueQuoted,
-  ValueQuotedEscape,
-  ValueEnd,
-}
+const INVALID_UNQUOTED_VALUE_REGEX = /["\\\s]/;
+
+/**
+ * ASCII control characters other than horizontal tab (`\t`).
+ */
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHAR_REGEX = /[\x00-\x08\x0a-\x1f\x7f]/;
 
 /**
  * Extracts the first value from a multi-value header string.
@@ -124,224 +121,138 @@ export function normalizeTrustProxyHeaders(
  *
  * @param headerValue - The value of the `Forwarded` header (string, array of strings, or nullish).
  * @returns A null-prototype record of lowercase parameter names to their values.
- * @throws Error if the leftmost `forwarded-element` is malformed or contains duplicate parameters.
+ * @throws Error if the leftmost `forwarded-element` is malformed or contains duplicate `host` or `proto` parameters.
  */
 export function parseForwardedHeader(
   headerValue: string | string[] | null | undefined,
 ): Record<string, string> {
   const params: Record<string, string> = Object.create(null);
-  if (!headerValue) {
+  const raw = Array.isArray(headerValue) ? headerValue.join(', ') : headerValue;
+  if (!raw) {
     return params;
   }
 
-  const rawHeader = Array.isArray(headerValue) ? headerValue.join(', ') : headerValue;
-  if (!rawHeader) {
-    return params;
-  }
+  const len = raw.length;
+  let i = 0;
 
-  let state = ForwardedParserState.KeyStart;
-  let currentKey = '';
-  let currentValue = '';
-
-  for (const char of rawHeader) {
-    switch (state) {
-      case ForwardedParserState.KeyStart:
-        if (char === ' ' || char === '\t' || char === ';') {
-          continue;
-        }
-        if (char === ',') {
-          return params;
-        }
-        if (char === '=') {
-          throw new Error('Malformed "Forwarded" header: missing parameter name before "=".');
-        }
-        if (!TOKEN_CHAR_REGEX.test(char)) {
-          throw new Error(
-            `Malformed "Forwarded" header: invalid character "${char}" in parameter name.`,
-          );
-        }
-        currentKey = char;
-        state = ForwardedParserState.Key;
-        break;
-
-      case ForwardedParserState.Key:
-        if (char === ' ' || char === '\t') {
-          state = ForwardedParserState.KeyEnd;
-        } else if (char === '=') {
-          currentValue = '';
-          state = ForwardedParserState.ValueStart;
-        } else if (char === ';') {
-          // Ignore parameter without a value (no "=").
-          currentKey = '';
-          state = ForwardedParserState.KeyStart;
-        } else if (char === ',') {
-          return params;
-        } else if (!TOKEN_CHAR_REGEX.test(char)) {
-          throw new Error(
-            `Malformed "Forwarded" header: invalid character "${char}" in parameter name.`,
-          );
-        } else {
-          currentKey += char;
-        }
-        break;
-
-      case ForwardedParserState.KeyEnd:
-        if (char === ' ' || char === '\t') {
-          continue;
-        }
-        if (char === '=') {
-          currentValue = '';
-          state = ForwardedParserState.ValueStart;
-        } else if (char === ';') {
-          // Ignore parameter without a value (no "=").
-          currentKey = '';
-          state = ForwardedParserState.KeyStart;
-        } else if (char === ',') {
-          return params;
-        } else {
-          throw new Error(
-            `Malformed "Forwarded" header: unexpected character "${char}" after parameter name "${currentKey}".`,
-          );
-        }
-        break;
-
-      case ForwardedParserState.ValueStart:
-        if (char === ' ' || char === '\t') {
-          continue;
-        }
-        if (char === ';') {
-          addParam(currentKey, '', params);
-          currentKey = '';
-          currentValue = '';
-          state = ForwardedParserState.KeyStart;
-        } else if (char === ',') {
-          addParam(currentKey, '', params);
-
-          return params;
-        } else if (char === '"') {
-          currentValue = '';
-          state = ForwardedParserState.ValueQuoted;
-        } else if (char === '\\' || char === '=' || isControlChar(char)) {
-          throw new Error(
-            `Malformed "Forwarded" header: invalid character "${char}" in parameter "${currentKey}" value.`,
-          );
-        } else {
-          currentValue = char;
-          state = ForwardedParserState.ValueUnquoted;
-        }
-        break;
-
-      case ForwardedParserState.ValueUnquoted:
-        if (char === ' ' || char === '\t') {
-          state = ForwardedParserState.ValueEnd;
-        } else if (char === ';') {
-          addParam(currentKey, currentValue, params);
-          currentKey = '';
-          currentValue = '';
-          state = ForwardedParserState.KeyStart;
-        } else if (char === ',') {
-          addParam(currentKey, currentValue, params);
-
-          return params;
-        } else if (char === '"' || char === '\\' || char === '=' || isControlChar(char)) {
-          throw new Error(
-            `Malformed "Forwarded" header: invalid character "${char}" in parameter "${currentKey}" value.`,
-          );
-        } else {
-          currentValue += char;
-        }
-        break;
-
-      case ForwardedParserState.ValueQuoted:
-        if (char === '\\') {
-          state = ForwardedParserState.ValueQuotedEscape;
-        } else if (char === '"') {
-          state = ForwardedParserState.ValueEnd;
-        } else if (isControlChar(char)) {
-          throw new Error(
-            `Malformed "Forwarded" header: invalid control character in parameter "${currentKey}" quoted value.`,
-          );
-        } else {
-          currentValue += char;
-        }
-        break;
-
-      case ForwardedParserState.ValueQuotedEscape:
-        if (isControlChar(char)) {
-          throw new Error(
-            `Malformed "Forwarded" header: invalid control character in parameter "${currentKey}" escape sequence.`,
-          );
-        }
-        currentValue += char;
-        state = ForwardedParserState.ValueQuoted;
-        break;
-
-      case ForwardedParserState.ValueEnd:
-        if (char === ' ' || char === '\t') {
-          continue;
-        }
-        if (char === ';') {
-          addParam(currentKey, currentValue, params);
-          currentKey = '';
-          currentValue = '';
-          state = ForwardedParserState.KeyStart;
-        } else if (char === ',') {
-          addParam(currentKey, currentValue, params);
-
-          return params;
-        } else {
-          throw new Error(
-            `Malformed "Forwarded" header: unexpected character "${char}" after parameter "${currentKey}" value.`,
-          );
-        }
-        break;
+  while (i < len) {
+    while (i < len && (raw[i] === ' ' || raw[i] === '\t' || raw[i] === ';')) {
+      i++;
     }
-  }
+    if (i >= len || raw[i] === ',') {
+      break;
+    }
 
-  if (state === ForwardedParserState.ValueQuotedEscape) {
-    throw new Error(
-      `Malformed "Forwarded" header: unterminated escape sequence in parameter "${currentKey}" value.`,
-    );
-  }
+    const keyStart = i;
+    while (i < len && raw[i] !== '=' && raw[i] !== ';' && raw[i] !== ',') {
+      i++;
+    }
+    const key = sliceTrimmedOws(raw, keyStart, i).toLowerCase();
+    if (!TOKEN_REGEX.test(key)) {
+      throw new Error(`Malformed "Forwarded" header: invalid parameter name "${key}".`);
+    }
 
-  if (state === ForwardedParserState.ValueQuoted) {
-    throw new Error(
-      `Malformed "Forwarded" header: unclosed quoted string in parameter "${currentKey}" value.`,
-    );
-  }
+    if (raw[i] !== '=') {
+      // Ignore bare parameter without a value (no "=").
+      if (raw[i] === ',') {
+        break;
+      }
+      i++;
+      continue;
+    }
 
-  if (
-    state === ForwardedParserState.ValueStart ||
-    state === ForwardedParserState.ValueUnquoted ||
-    state === ForwardedParserState.ValueEnd
-  ) {
-    addParam(currentKey, currentValue, params);
+    i++; // consume '='
+    while (i < len && (raw[i] === ' ' || raw[i] === '\t')) {
+      i++;
+    }
+
+    let value: string;
+    if (raw[i] === '"') {
+      i++; // consume opening '"'
+      let segmentStart = i;
+      let closed = false;
+      value = '';
+
+      while (i < len) {
+        const ch = raw[i];
+        if (ch === '"') {
+          value = segmentStart === i && value === '' ? '' : value + raw.slice(segmentStart, i);
+          i++;
+          closed = true;
+          break;
+        }
+        if (ch === '\\') {
+          if (i + 1 >= len) {
+            throw new Error(
+              `Malformed "Forwarded" header: unterminated escape sequence in parameter "${key}" value.`,
+            );
+          }
+          value += raw.slice(segmentStart, i) + raw[i + 1];
+          i += 2;
+          segmentStart = i;
+        } else {
+          i++;
+        }
+      }
+
+      if (!closed) {
+        throw new Error(
+          `Malformed "Forwarded" header: unclosed quoted string in parameter "${key}" value.`,
+        );
+      }
+
+      while (i < len && (raw[i] === ' ' || raw[i] === '\t')) {
+        i++;
+      }
+      if (i < len && raw[i] !== ';' && raw[i] !== ',') {
+        throw new Error(
+          `Malformed "Forwarded" header: unexpected character "${raw[i]}" after parameter "${key}" value.`,
+        );
+      }
+    } else {
+      const valueStart = i;
+      while (i < len && raw[i] !== ';' && raw[i] !== ',') {
+        i++;
+      }
+      value = sliceTrimmedOws(raw, valueStart, i);
+      if (INVALID_UNQUOTED_VALUE_REGEX.test(value)) {
+        throw new Error(`Malformed "Forwarded" header: invalid value for parameter "${key}".`);
+      }
+    }
+
+    if (CONTROL_CHAR_REGEX.test(value)) {
+      throw new Error(
+        `Malformed "Forwarded" header: invalid control character in parameter "${key}" value.`,
+      );
+    }
+
+    if (key in params) {
+      if (key === 'host' || key === 'proto') {
+        throw new Error(`Malformed "Forwarded" header: duplicate parameter "${key}".`);
+      }
+    } else {
+      params[key] = value;
+    }
+
+    if (raw[i] === ',') {
+      break;
+    }
+    i++; // consume ';'
   }
 
   return params;
 }
 
 /**
- * Checks whether a character is an ASCII control character other than horizontal tab (`\t`).
+ * Slices `input[start..end]` with leading and trailing HTTP OWS (`' '` and `'\t'`) trimmed.
  */
-function isControlChar(char: string): boolean {
-  const code = char.charCodeAt(0);
-
-  return (code < 0x20 && code !== 0x09) || code === 0x7f;
-}
-
-/**
- * Adds a parameter to the null-prototype params object, rejecting duplicate parameter names.
- *
- * @param key - The parameter name.
- * @param value - The parameter value.
- * @param params - The null-prototype object storing parsed parameters.
- */
-function addParam(key: string, value: string, params: Record<string, string>): void {
-  const lowerKey = key.toLowerCase();
-  if (lowerKey in params) {
-    throw new Error(`Malformed "Forwarded" header: duplicate parameter "${lowerKey}".`);
+function sliceTrimmedOws(input: string, start: number, end: number): string {
+  while (start < end && (input[start] === ' ' || input[start] === '\t')) {
+    start++;
+  }
+  while (end > start && (input[end - 1] === ' ' || input[end - 1] === '\t')) {
+    end--;
   }
 
-  params[lowerKey] = value;
+  return input.slice(start, end);
 }

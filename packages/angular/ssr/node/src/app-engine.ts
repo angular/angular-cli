@@ -10,6 +10,7 @@ import { AngularAppEngine } from '@angular/ssr';
 import type { IncomingMessage } from 'node:http';
 import type { Http2ServerRequest } from 'node:http2';
 import type { AngularAppEngineOptions } from '../../src/app-engine';
+import { createBadRequestResponse } from '../../src/utils/validation';
 import { getAllowedHostsFromEnv, getTrustProxyHeadersFromEnv } from './environment-options';
 import { attachNodeGlobalErrorHandlers } from './errors';
 import { createWebRequestFromNodeRequest } from './request';
@@ -92,19 +93,7 @@ export class AngularNodeAppEngine {
       try {
         webRequest = createWebRequestFromNodeRequest(request, this.trustProxyHeaders);
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        // eslint-disable-next-line no-console
-        console.error(
-          `ERROR: Bad Request ("${request.url ?? ''}").\n` +
-            errorMessage +
-            '\n\nFor more information, see https://angular.dev/best-practices/security#preventing-server-side-request-forgery-ssrf',
-        );
-
-        return new Response('Invalid request.', {
-          status: 400,
-          statusText: 'Bad Request',
-          headers: { 'Content-Type': 'text/plain' },
-        });
+        return createBadRequestResponse(request.url ?? '', error, 'Invalid request.');
       }
     }
 

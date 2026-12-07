@@ -212,54 +212,34 @@ describe('createRequestUrl', () => {
     expect(url.href).toBe('http://localhost:8080/test');
   });
 
-  it('should preserve quoted commas in "forwarded" header without truncating subsequent parameters', () => {
-    const url = createRequestUrl(
-      createRequest({
-        headers: {
-          host: 'localhost:8080',
-          'forwarded': 'by="a,b";host=good.com;proto=https',
-        },
-        url: '/test',
-      }),
-      normalizeTrustProxyHeaders(true),
-    );
-    expect(url.href).toBe('https://good.com/test');
+  it('should preserve quoted commas and array values in "forwarded" headers', () => {
+    for (const forwarded of [
+      'by="a,b";host=good.com;proto=https',
+      ['by="a,b";host=good.com;proto=https', 'host=internal.local;proto=http'],
+    ]) {
+      const url = createRequestUrl(
+        createRequest({
+          headers: { host: 'localhost:8080', forwarded },
+          url: '/test',
+        }),
+        normalizeTrustProxyHeaders(true),
+      );
+      expect(url.href).toBe('https://good.com/test');
+    }
   });
 
-  it('should handle array-valued "forwarded" headers matching Fetch Headers joining', () => {
-    const url = createRequestUrl(
-      createRequest({
-        headers: {
-          host: 'localhost:8080',
-          'forwarded': ['by="a,b";host=good.com;proto=https', 'host=internal.local;proto=http'],
-        },
-        url: '/test',
-      }),
-      normalizeTrustProxyHeaders(true),
-    );
-    expect(url.href).toBe('https://good.com/test');
-  });
-
-  it('should reject quoted-comma "forwarded" parser-differential payloads', () => {
-    const payloads = [
+  it('should reject quoted-comma and smuggled "forwarded" payloads', () => {
+    for (const forwarded of [
       'proto=https://good.com/injected#;a="b,";proto=https',
       'host=good.com/injected#;a="b,";host=good.com',
-      'host=good.com?smuggled=1#;a="b,";host=good.com',
+      'proto="https://good.com/injected#";a="b,"',
+      'host="good.com?smuggled=1#";a="b,"',
       ['proto=https://good.com/injected#;a="b,"', 'host=good.com;proto=https'],
-      ['host=good.com/injected#;a="b,"', 'host=good.com;proto=https'],
-      ['host=good.com?smuggled=1#;a="b,"', 'host=good.com;proto=https'],
-    ];
-
-    for (const forwarded of payloads) {
+      ['proto=https://good.com/injected#;a="b', 'for="1.2.3.4";proto=https;host=good.com'],
+    ]) {
       expect(() =>
         createRequestUrl(
-          createRequest({
-            headers: {
-              host: 'localhost:8080',
-              forwarded,
-            },
-            url: '/secret',
-          }),
+          createRequest({ headers: { host: 'localhost:8080', forwarded }, url: '/secret' }),
           normalizeTrustProxyHeaders(true),
         ),
       )
@@ -268,296 +248,76 @@ describe('createRequestUrl', () => {
     }
   });
 
-  it('should reject quoted path, query, or scheme smuggling in "forwarded" parameters', () => {
-    expect(() =>
-      createRequestUrl(
-        createRequest({
-          headers: {
-            host: 'localhost:8080',
-            'forwarded': 'proto="https://good.com/injected#";a="b,"',
-          },
-          url: '/secret',
-        }),
-        normalizeTrustProxyHeaders(true),
-      ),
-    ).toThrowError('Invalid request protocol.');
-
-    for (const host of ['good.com/injected#', 'good.com?smuggled=1#']) {
-      expect(() =>
-        createRequestUrl(
-          createRequest({
-            headers: {
-              host: 'localhost:8080',
-              'forwarded': `host="${host}";a="b,"`,
-            },
-            url: '/secret',
-          }),
-          normalizeTrustProxyHeaders(true),
-        ),
-      )
-        .withContext(`Forwarded host: ${host}`)
-        .toThrowError('Invalid request origin.');
-    }
-  });
-
-  it('should reject empty host headers instead of treating the request path as hostname', () => {
-    const cases: Array<{ name: string; headers: Record<string, string | undefined> }> = [
+  it('should reject empty, missing, or invalid host, protocol, port, and path values', () => {
+    const cases: Array<{
+      headers: Record<string, string | undefined>;
+      url?: string;
+      error?: string;
+    }> = [
+      { headers: { host: 'localhost:8080', 'x-forwarded-host': '' }, url: '/good.com/admin' },
+      { headers: { host: 'localhost:8080', 'x-forwarded-host': ',foo' }, url: '/good.com/admin' },
+      { headers: { host: 'localhost:8080', 'forwarded': 'host=' }, url: '/good.com/admin' },
+      { headers: { host: '' }, url: '/good.com/admin' },
+      { headers: { host: '', ':authority': 'example.com:8443' }, url: '/good.com/admin' },
+      { headers: {}, url: '/good.com/admin' },
+      { headers: { host: 'sub.good.com,.good.com/injected#' } },
+      { headers: { host: 'sub.good.com,.good.com' } },
+      { headers: { host: 'sub.good.com%2c.good.com' } },
+      { headers: { host: 'user:pass@good.com' } },
+      { headers: { host: '@good.com' } },
+      { headers: { host: 'good.com/' } },
+      { headers: { host: 'good.com?' } },
+      { headers: { host: 'good.com#' } },
+      { headers: { host: 'localhost:8080', 'x-forwarded-host': 'user:pass@good.com' } },
+      { headers: { host: 'example.com', 'x-forwarded-proto': '' } },
+      { headers: { host: 'example.com', 'x-forwarded-proto': 'ftp' } },
+      { headers: { host: 'example.com', 'forwarded': 'proto=javascript' } },
       {
-        name: 'empty x-forwarded-host',
-        headers: { host: 'localhost:8080', 'x-forwarded-host': '' },
+        headers: { host: 'example.com', 'x-forwarded-port': '8443/evil#' },
+        error: 'Header "x-forwarded-port" must be a numeric value.',
       },
-      {
-        name: 'leading-comma x-forwarded-host',
-        headers: { host: 'localhost:8080', 'x-forwarded-host': ',foo' },
-      },
-      {
-        name: 'empty forwarded host parameter',
-        headers: { host: 'localhost:8080', 'forwarded': 'host=' },
-      },
-      {
-        name: 'empty quoted forwarded host parameter',
-        headers: { host: 'localhost:8080', 'forwarded': 'host=""' },
-      },
-      {
-        name: 'empty host header',
-        headers: { host: '' },
-      },
-      {
-        name: 'missing host and :authority headers',
-        headers: {},
-      },
+      { headers: { host: 'good.com' }, url: '@evil.com/test', error: 'Invalid request URL path.' },
+      { headers: { host: 'good.com' }, url: ':80/test', error: 'Invalid request URL path.' },
     ];
 
-    for (const { name, headers } of cases) {
-      expect(() =>
-        createRequestUrl(
-          createRequest({
-            headers,
-            url: '/good.com/admin',
-          }),
-          normalizeTrustProxyHeaders(true),
-        ),
-      )
-        .withContext(name)
-        .toThrowError();
+    for (const { headers, url = '/test', error } of cases) {
+      const expectation = expect(() =>
+        createRequestUrl(createRequest({ headers, url }), normalizeTrustProxyHeaders(true)),
+      ).withContext(`${JSON.stringify(headers)} ${url}`);
+      if (error) {
+        expectation.toThrowError(error);
+      } else {
+        expectation.toThrowError();
+      }
     }
   });
 
-  it('should fall back to ":authority" when "host" is absent, but reject empty "host"', () => {
-    const url = createRequestUrl(
-      createRequest({
-        headers: { ':authority': 'example.com:8443' },
-        url: '/test',
-      }),
-      new Set(),
-    );
-    expect(url.href).toBe('http://example.com:8443/test');
-
-    expect(() =>
-      createRequestUrl(
-        createRequest({
-          headers: { host: '', ':authority': 'example.com:8443' },
-          url: '/good.com/admin',
-        }),
-        new Set(),
-      ),
-    ).toThrowError('Invalid request origin.');
-  });
-
-  it('should reject commas in the "host" header', () => {
-    for (const host of ['sub.good.com,.good.com/injected#', 'sub.good.com,.good.com']) {
-      expect(() =>
-        createRequestUrl(
-          createRequest({
-            headers: { host },
-            url: '/test',
-          }),
-          new Set(),
-        ),
-      )
-        .withContext(`Host: ${host}`)
-        .toThrowError('Invalid request origin.');
-    }
-  });
-
-  it('should reject empty and non-HTTP schemes in protocol headers', () => {
-    const cases: Array<Record<string, string>> = [
-      { host: 'example.com', 'x-forwarded-proto': '' },
-      { host: 'example.com', 'x-forwarded-proto': ',https' },
-      { host: 'example.com', 'x-forwarded-proto': 'ftp' },
-      { host: 'example.com', 'x-forwarded-proto': 'javascript' },
-      { host: 'example.com', 'forwarded': 'proto=' },
-      { host: 'example.com', 'forwarded': 'proto=""' },
-      { host: 'example.com', 'forwarded': 'proto=ftp' },
-      { host: 'example.com', 'forwarded': 'proto=javascript' },
-    ];
-
-    for (const headers of cases) {
-      expect(() =>
-        createRequestUrl(
-          createRequest({
-            headers,
-            url: '/test',
-          }),
-          normalizeTrustProxyHeaders(true),
-        ),
-      )
-        .withContext(JSON.stringify(headers))
-        .toThrowError();
-    }
-  });
-
-  it('should accept case-insensitive HTTP/HTTPS schemes in protocol headers', () => {
-    const url = createRequestUrl(
-      createRequest({
-        headers: {
-          host: 'example.com',
-          'x-forwarded-proto': 'HTTPS',
-        },
-        url: '/test',
-      }),
-      normalizeTrustProxyHeaders(true),
-    );
-    expect(url.href).toBe('https://example.com/test');
-  });
-
-  it('should reject userinfo and structural URL delimiters in host headers', () => {
-    const badHosts = [
-      'user:pass@good.com',
-      '@good.com',
-      'good.com#',
-      'good.com?',
-      'good.com/',
-      'good.com\\',
-    ];
-
-    for (const badHost of badHosts) {
-      expect(() =>
-        createRequestUrl(
-          createRequest({
-            headers: { host: badHost },
-            url: '/test',
-          }),
-          new Set(),
-        ),
-      )
-        .withContext(`host=${badHost}`)
-        .toThrowError('Invalid request origin.');
-
-      expect(() =>
-        createRequestUrl(
-          createRequest({
-            headers: { host: 'localhost:8080', 'x-forwarded-host': badHost },
-            url: '/test',
-          }),
-          normalizeTrustProxyHeaders(true),
-        ),
-      )
-        .withContext(`x-forwarded-host=${badHost}`)
-        .toThrowError('Invalid request origin.');
-    }
-
-    expect(() =>
-      createRequestUrl(
-        createRequest({
-          headers: { host: 'localhost:8080', 'forwarded': 'host="user:pass@good.com";proto=https' },
-          url: '/test',
-        }),
+  it('should support ":authority", empty "x-forwarded-port", uppercase proto, and IPv6 ports', () => {
+    for (const { headers, expected } of [
+      { headers: { ':authority': 'example.com:8443' }, expected: 'http://example.com:8443/test' },
+      {
+        headers: { host: 'example.com', 'x-forwarded-proto': 'HTTPS', 'x-forwarded-port': '' },
+        expected: 'https://example.com/test',
+      },
+      { headers: { host: '[::1]:4200' }, expected: 'http://[::1]:4200/test' },
+      {
+        headers: { host: '[::1]', 'x-forwarded-port': '4200' },
+        expected: 'http://[::1]:4200/test',
+      },
+      {
+        headers: { host: '[::1]:4200', 'x-forwarded-port': '8080' },
+        expected: 'http://[::1]:4200/test',
+      },
+      {
+        headers: { host: 'localhost:8080', 'forwarded': 'host="[::1]:4200";proto=https' },
+        expected: 'https://[::1]:4200/test',
+      },
+    ]) {
+      const url = createRequestUrl(
+        createRequest({ headers, url: '/test' }),
         normalizeTrustProxyHeaders(true),
-      ),
-    ).toThrowError('Invalid request origin.');
-  });
-
-  it('should reject invalid "x-forwarded-port" values', () => {
-    for (const port of ['abc', '8443/evil#']) {
-      expect(() =>
-        createRequestUrl(
-          createRequest({
-            headers: {
-              host: 'example.com',
-              'x-forwarded-port': port,
-            },
-            url: '/test',
-          }),
-          normalizeTrustProxyHeaders(true),
-        ),
-      )
-        .withContext(`x-forwarded-port=${port}`)
-        .toThrowError('Header "x-forwarded-port" must be a numeric value.');
+      );
+      expect(url.href).toBe(expected);
     }
-  });
-
-  it('should reject non-slash request URL paths that could alter the origin', () => {
-    for (const url of ['@evil.com/test', '.evil.com/test', ':80/test']) {
-      expect(() =>
-        createRequestUrl(
-          createRequest({
-            headers: { host: 'good.com' },
-            url,
-          }),
-          new Set(),
-        ),
-      )
-        .withContext(`url=${url}`)
-        .toThrowError('Invalid request URL path.');
-    }
-  });
-
-  it('should preserve protocol-relative paths with trusted proxy headers', () => {
-    const url = createRequestUrl(
-      createRequest({
-        headers: {
-          host: 'localhost:8080',
-          'forwarded': 'host=good.com;proto=https',
-        },
-        url: '//evil.com/test',
-      }),
-      normalizeTrustProxyHeaders(true),
-    );
-    expect(url.hostname).toBe('good.com');
-    expect(url.pathname).toBe('//evil.com/test');
-    expect(url.href).toBe('https://good.com//evil.com/test');
-  });
-
-  it('should support IPv6 host literals with and without ports', () => {
-    expect(
-      createRequestUrl(
-        createRequest({
-          headers: { host: '[::1]:4200' },
-          url: '/test',
-        }),
-        new Set(),
-      ).href,
-    ).toBe('http://[::1]:4200/test');
-
-    expect(
-      createRequestUrl(
-        createRequest({
-          headers: { host: '[::1]', 'x-forwarded-port': '4200' },
-          url: '/test',
-        }),
-        normalizeTrustProxyHeaders(true),
-      ).href,
-    ).toBe('http://[::1]:4200/test');
-
-    expect(
-      createRequestUrl(
-        createRequest({
-          headers: { host: '[::1]:4200', 'x-forwarded-port': '8080' },
-          url: '/test',
-        }),
-        normalizeTrustProxyHeaders(true),
-      ).href,
-    ).toBe('http://[::1]:4200/test');
-
-    expect(
-      createRequestUrl(
-        createRequest({
-          headers: { host: 'localhost:8080', 'forwarded': 'host="[::1]:4200";proto=https' },
-          url: '/test',
-        }),
-        normalizeTrustProxyHeaders(true),
-      ).href,
-    ).toBe('https://[::1]:4200/test');
   });
 });

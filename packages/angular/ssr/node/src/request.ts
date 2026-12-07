@@ -163,7 +163,7 @@ export function createRequestUrl(
   const hasPort = hostname.startsWith('[') ? hostname.includes(']:') : hostname.includes(':');
   if (!hasPort) {
     const port = getAllowedProxyHeaderValue(headers, 'x-forwarded-port', trustProxyHeaders);
-    if (port !== undefined) {
+    if (port) {
       if (!VALID_PORT_REGEX.test(port)) {
         throw new Error('Header "x-forwarded-port" must be a numeric value.');
       }
@@ -176,37 +176,20 @@ export function createRequestUrl(
     throw new Error('Invalid request origin.');
   }
 
-  let originUrl: URL;
-  try {
-    originUrl = new URL(`${protocol}://${hostnameWithPort}`);
-  } catch {
-    throw new Error('Invalid request origin.');
-  }
-
-  if (
-    (originUrl.protocol !== 'http:' && originUrl.protocol !== 'https:') ||
-    originUrl.pathname !== '/' ||
-    originUrl.search !== '' ||
-    originUrl.hash !== '' ||
-    originUrl.username !== '' ||
-    originUrl.password !== '' ||
-    originUrl.href !== `${originUrl.origin}/`
-  ) {
-    throw new Error('Invalid request origin.');
-  }
-
   const requestPath = originalUrl ?? url;
   if (requestPath && !requestPath.startsWith('/')) {
     throw new Error('Invalid request URL path.');
   }
 
-  const requestUrl = new URL(`${originUrl.origin}${requestPath}`);
-  if (
-    requestUrl.origin !== originUrl.origin ||
-    requestUrl.username !== '' ||
-    requestUrl.password !== ''
-  ) {
-    throw new Error('Invalid request URL.');
+  let requestUrl: URL;
+  try {
+    requestUrl = new URL(`${protocol}://${hostnameWithPort}${requestPath || '/'}`);
+  } catch {
+    throw new Error('Invalid request origin.');
+  }
+
+  if (requestUrl.hostname.includes(',') || requestUrl.hostname.includes(';')) {
+    throw new Error('Invalid request origin.');
   }
 
   return requestUrl;

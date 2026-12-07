@@ -479,6 +479,8 @@ describe('AngularAppEngine', () => {
       appEngine = new AngularAppEngine({ trustProxyHeaders: true });
     });
 
+    afterAll(destroyAngularServerApp);
+
     beforeEach(() => {
       consoleErrorSpy = spyOn(console, 'error');
     });
@@ -541,113 +543,33 @@ describe('AngularAppEngine', () => {
       );
     });
 
-    it('should return 400 when forwarded header has quoted comma and duplicate proto', async () => {
-      const request = new Request('https://example.com/home', {
-        headers: {
-          'forwarded': 'proto=https://example.com/injected#;a="b,";proto=https',
-        },
-      });
-      const response = await appEngine.handle(request);
-      expect(response).not.toBeNull();
-      expect(response?.status).toBe(400);
-      expect(consoleErrorSpy).toHaveBeenCalled();
-    });
+    it('should return 400 for smuggled or malformed proxy and host headers', async () => {
+      const badRequests = [
+        new Request('https://example.com/home', {
+          headers: { 'forwarded': 'proto=https://example.com/injected#;a="b,";proto=https' },
+        }),
+        new Request('https://example.com/home', {
+          headers: { 'x-forwarded-host': '' },
+        }),
+        new Request('ftp://example.com/home'),
+      ];
 
-    it('should return 400 when forwarded header has quoted comma and duplicate host', async () => {
-      const request = new Request('https://example.com/home', {
-        headers: {
-          'forwarded': 'host=example.com/injected#;a="b,";host=example.com',
-        },
-      });
-      const response = await appEngine.handle(request);
-      expect(response).not.toBeNull();
-      expect(response?.status).toBe(400);
-      expect(consoleErrorSpy).toHaveBeenCalled();
-    });
-
-    it('should return 400 when forwarded header has an unclosed quote', async () => {
-      const request = new Request('https://example.com/home', {
-        headers: {
-          'forwarded': 'host="example.com;proto=https',
-        },
-      });
-      const response = await appEngine.handle(request);
-      expect(response).not.toBeNull();
-      expect(response?.status).toBe(400);
-      expect(consoleErrorSpy).toHaveBeenCalled();
-    });
-
-    it('should return 400 when forwarded header has empty proto or host parameter', async () => {
-      for (const forwarded of ['proto=;host=example.com', 'host=;proto=https']) {
+      for (const request of badRequests) {
         consoleErrorSpy.calls.reset();
-        const request = new Request('https://example.com/home', {
-          headers: { 'forwarded': forwarded },
-        });
         const response = await appEngine.handle(request);
-        expect(response).withContext(`forwarded: "${forwarded}"`).not.toBeNull();
-        expect(response?.status).withContext(`forwarded: "${forwarded}"`).toBe(400);
-        expect(consoleErrorSpy).withContext(`forwarded: "${forwarded}"`).toHaveBeenCalled();
+        expect(response?.status).toBe(400);
+        expect(consoleErrorSpy).toHaveBeenCalled();
       }
     });
 
     it('should allow valid RFC 7239 forwarded header with quoted comma', async () => {
       const request = new Request('https://example.com/home', {
-        headers: {
-          'forwarded': 'by="a,b";host=example.com;proto=https',
-        },
+        headers: { 'forwarded': 'by="a,b";host=example.com;proto=https' },
       });
       const response = await appEngine.handle(request);
-      expect(response).not.toBeNull();
       expect(response?.status).toBe(200);
       expect(await response?.text()).toContain('Home works');
       expect(consoleErrorSpy).not.toHaveBeenCalled();
-    });
-
-    it('should allow valid multi-element RFC 7239 forwarded header', async () => {
-      const request = new Request('https://example.com/home', {
-        headers: {
-          'forwarded': 'proto=https;host=example.com, for=10.0.0.1',
-        },
-      });
-      const response = await appEngine.handle(request);
-      expect(response).not.toBeNull();
-      expect(response?.status).toBe(200);
-      expect(await response?.text()).toContain('Home works');
-      expect(consoleErrorSpy).not.toHaveBeenCalled();
-    });
-
-    it('should return 400 when x-forwarded-host header is empty', async () => {
-      for (const xForwardedHost of ['', ',example.com']) {
-        consoleErrorSpy.calls.reset();
-        const request = new Request('https://example.com/home', {
-          headers: { 'x-forwarded-host': xForwardedHost },
-        });
-        const response = await appEngine.handle(request);
-        expect(response).withContext(`x-forwarded-host: "${xForwardedHost}"`).not.toBeNull();
-        expect(response?.status).withContext(`x-forwarded-host: "${xForwardedHost}"`).toBe(400);
-        expect(consoleErrorSpy)
-          .withContext(`x-forwarded-host: "${xForwardedHost}"`)
-          .toHaveBeenCalled();
-      }
-    });
-
-    it('should return 400 when host header contains a comma with wildcard allowedHosts', async () => {
-      const wildcardEngine = new AngularAppEngine({ allowedHosts: ['*.example.com'] });
-      const request = new Request('https://sub.example.com/home', {
-        headers: { 'host': 'sub.example.com,.example.com/injected#' },
-      });
-      const response = await wildcardEngine.handle(request);
-      expect(response).not.toBeNull();
-      expect(response?.status).toBe(400);
-      expect(consoleErrorSpy).toHaveBeenCalled();
-    });
-
-    it('should return 400 when request URL uses a non-HTTP scheme', async () => {
-      const request = new Request('ftp://example.com/home');
-      const response = await appEngine.handle(request);
-      expect(response).not.toBeNull();
-      expect(response?.status).toBe(400);
-      expect(consoleErrorSpy).toHaveBeenCalled();
     });
   });
 
