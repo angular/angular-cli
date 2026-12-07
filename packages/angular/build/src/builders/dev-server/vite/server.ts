@@ -21,8 +21,10 @@ import {
   createRemoveIdPrefixPlugin,
 } from '../../../tools/vite/plugins';
 import { RolldownLoaderOption, getDepOptimizationConfig } from '../../../tools/vite/utils';
-import { loadProxyConfiguration } from '../../../utils';
+import { loadProxyConfiguration, normalizeOptimization } from '../../../utils';
 import { initializeHash } from '../../../utils/hash';
+import { getPackageConditions } from '../../../utils/resolve-conditions';
+import { Platform } from '../../application/schema';
 import { type ApplicationBuilderInternalOptions, JavaScriptTransformer } from '../internal';
 import type { NormalizedDevServerOptions } from '../options';
 import { DevServerExternalResultMetadata, OutputAssetRecord, OutputFileRecord } from './utils';
@@ -98,6 +100,39 @@ async function createServerConfig(
   return server;
 }
 
+/**
+ * The package resolution conditions of the dev server, matching those of the build.
+ */
+export interface DevServerConditions {
+  /** The conditions used to resolve and prebundle browser dependencies. */
+  browser: string[];
+
+  /** The conditions used to resolve and prebundle server dependencies. */
+  server: string[];
+}
+
+/**
+ * Returns the package resolution conditions of the dev server for the given build options.
+ *
+ * Vite would otherwise use its own default conditions, which select the `development` or
+ * `production` condition from `process.env.NODE_ENV` and ignore the `conditions` build option.
+ */
+export function getDevServerConditions(
+  browserOptions: Pick<ApplicationBuilderInternalOptions, 'conditions' | 'optimization' | 'ssr'>,
+): DevServerConditions {
+  const options = {
+    customConditions: browserOptions.conditions,
+    optimization: normalizeOptimization(browserOptions.optimization).scripts,
+  };
+  const isNeutralServer =
+    typeof browserOptions.ssr === 'object' && browserOptions.ssr.platform === Platform.Neutral;
+
+  return {
+    browser: getPackageConditions({ ...options, platform: 'browser' }),
+    server: getPackageConditions({ ...options, platform: isNeutralServer ? undefined : 'node' }),
+  };
+}
+
 function createSsrConfig(
   externalMetadata: DevServerExternalResultMetadata,
   serverOptions: NormalizedDevServerOptions,
@@ -106,8 +141,10 @@ function createSsrConfig(
   thirdPartySourcemaps: boolean,
   define: ApplicationBuilderInternalOptions['define'],
   target: string[],
+  conditions: string[],
 ): Vite.SSROptions {
   return {
+    resolve: { conditions },
     // Note: `true` and `/.*/` have different sematics. When true, the `external` option is ignored.
     noExternal: /.*/,
     // Exclude any Node.js built in module and provided dependencies (currently build defined externals)
@@ -143,6 +180,7 @@ export async function setupServer(
   componentStyles: Map<string, ComponentStyleRecord>,
   templateUpdates: Map<string, string>,
   prebundleLoaderExtensions: RolldownLoaderOption | undefined,
+  conditions: DevServerConditions,
   define: ApplicationBuilderInternalOptions['define'],
   extensionMiddleware?: Vite.Connect.NextHandleFunction[],
   indexHtmlTransformer?: (content: string) => Promise<string>,
@@ -196,6 +234,7 @@ export async function setupServer(
     base: serverOptions.servePath,
     resolve: {
       mainFields: ['es2020', 'browser', 'module', 'main'],
+      conditions: conditions.browser,
       preserveSymlinks,
     },
     dev: {
@@ -222,6 +261,7 @@ export async function setupServer(
             thirdPartySourcemaps,
             define,
             target,
+            conditions.server,
           ),
     plugins: [
       createAngularSetupMiddlewaresPlugin({
