@@ -14,6 +14,7 @@ import { Platform } from '../../builders/application/schema';
 import { allowMangle } from '../../utils/environment-options';
 import { calculateHash } from '../../utils/hash';
 import { toPosixPath } from '../../utils/path';
+import { getPackageConditions } from '../../utils/resolve-conditions';
 import {
   SERVER_APP_ENGINE_MANIFEST_FILENAME,
   SERVER_APP_MANIFEST_FILENAME,
@@ -582,28 +583,15 @@ function getEsBuildCommonOptions(options: NormalizedApplicationBuildOptions): Bu
     footer = { js: `/**i18n:${calculateHash(i18nHash)}*/` };
   }
 
-  // Core conditions that are always included
-  const conditions = [
-    // Required to support rxjs 7.x which will use es5 code if this condition is not present
-    'es2015',
-    'es2020',
-  ];
-  // The pre-linked code is not used with JIT for two reasons:
-  // 1) The pre-linked code may not have the metadata included that is required for JIT
-  // 2) The CLI is otherwise setup to use runtime linking for JIT to match the application template compilation
-  if (!jit) {
-    // The pre-linked package condition is based on the framework version.
-    // Currently this is specific to each patch version of the framework.
-    conditions.push('angular:linked-' + frameworkVersion);
-  }
-
-  // Append custom conditions if present
-  if (customConditions) {
-    conditions.push(...customConditions);
-  } else {
-    // Include default conditions
-    conditions.push('module', optimizationOptions.scripts ? 'production' : 'development');
-  }
+  // esbuild adds the platform condition itself.
+  const conditions = getPackageConditions({
+    // The pre-linked code is not used with JIT for two reasons:
+    // 1) The pre-linked code may not have the metadata included that is required for JIT
+    // 2) The CLI is otherwise setup to use runtime linking for JIT to match the application template compilation
+    frameworkVersion: jit ? undefined : frameworkVersion,
+    customConditions,
+    optimization: optimizationOptions.scripts,
+  });
 
   const plugins: Plugin[] = [
     createLoaderImportAttributePlugin(),
