@@ -284,6 +284,14 @@ export async function* serveWithVite(
         // Background updates should only update server files/options
         needClientUpdate = !result.background;
 
+        // A non-background rebuild sends a full page reload with output that already contains
+        // all previously hot updated templates. Pending template updates must be cleared here
+        // since the index HTML middleware reset does not occur when the page is served from
+        // another source such as a proxied backend.
+        if (needClientUpdate) {
+          templateUpdates.clear();
+        }
+
         for (const removed of result.removed) {
           const filePath = '/' + normalizePath(removed.path);
           generatedFiles.delete(filePath);
