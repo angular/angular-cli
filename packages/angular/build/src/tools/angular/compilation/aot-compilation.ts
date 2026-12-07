@@ -225,10 +225,18 @@ export class AotCompilation extends TypeScriptCompilation {
     // skipped when type checking is disabled (`NG_BUILD_TYPE_CHECK=0`). Without this, every
     // rebuild would start a fresh compilation that re-analyzes and re-emits the whole program.
     // Emits recorded later via `recordSuccessfulEmit` update this same state object.
-    angularCompiler.incrementalStrategy.setIncrementalState(
-      angularCompiler.incrementalCompilation.state,
-      angularCompiler.getCurrentProgram(),
-    );
+    // The state is not overwritten when the stored state still carries type-check results of a
+    // prior build. The freshly analyzed state starts without type-check results and is only
+    // populated once template diagnostics are requested. Overwriting it on a rebuild without
+    // affected files (e.g. only `tsconfig.json` changed) would discard those results and force
+    // the next rebuild to type-check the whole program again.
+    const currentProgram = angularCompiler.getCurrentProgram();
+    if (!hasPriorTypeCheckResults(angularCompiler, currentProgram)) {
+      angularCompiler.incrementalStrategy.setIncrementalState(
+        angularCompiler.incrementalCompilation.state,
+        currentProgram,
+      );
+    }
 
     ensureSourceFileVersions(angularTypeScriptProgram);
 
@@ -1005,6 +1013,23 @@ function populatePreviousDtsSignatures(
     compilerOptions.noEmit = prevNoEmit;
     compilerOptions.noEmitOnError = prevNoEmitOnError;
   }
+}
+
+/**
+ * Checks whether the incremental state stored for the given program still references the
+ * type-check results of a previously analyzed build.
+ */
+function hasPriorTypeCheckResults(angularCompiler: ng.NgCompiler, program: ts.Program): boolean {
+  // The stored state is typed as the `IncrementalState` union. Only `DeltaIncrementalState`
+  // contains `lastAnalyzedState`. Because the `IncrementalStateKind` discriminant enum is not
+  // re-exported from `@angular/compiler-cli`, narrow the union via `'lastAnalyzedState' in state`.
+  const state = angularCompiler.incrementalStrategy.getIncrementalState(program);
+
+  return (
+    state !== null &&
+    'lastAnalyzedState' in state &&
+    state.lastAnalyzedState.typeCheckResults !== null
+  );
 }
 
 /**
