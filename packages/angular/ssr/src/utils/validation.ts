@@ -10,9 +10,9 @@ import { ɵisHostAllowed as isHostAllowed } from '@angular/platform-server';
 import { getFirstHeaderValue, isProxyHeaderAllowed, parseForwardedHeader } from './headers';
 
 /**
- * The set of headers that should be validated for host header injection attacks.
+ * Regular expression to detect disallowed delimiter or whitespace characters in a host value.
  */
-const HOST_HEADERS_TO_VALIDATE: ReadonlyArray<string> = ['host', 'x-forwarded-host'];
+const DISALLOWED_HOST_CHARS_REGEX = /[/?#@\\,;\s]/;
 
 /**
  * Regular expression to validate that the port is a numeric value.
@@ -36,7 +36,7 @@ const VALID_PREFIX_REGEX = /^\/([a-z0-9_-]+\/)*[a-z0-9_-]*$/i;
  * @param request - The incoming `Request` object to validate.
  * @param allowedHosts - A set of allowed hostnames.
  * @param disableHostCheck - Whether to disable the host check.
- * @throws Error if any of the validated headers contain invalid values.
+ * @throws Error if any of the validated headers or the request URL contain invalid values.
  */
 export function validateRequest(
   request: Request,
@@ -45,22 +45,52 @@ export function validateRequest(
 ): void {
   validateHeaders(request, allowedHosts, disableHostCheck);
 
-  if (!disableHostCheck) {
-    validateUrl(new URL(request.url), allowedHosts);
+  const url = new URL(request.url);
+  if (disableHostCheck) {
+    validateUrlSchemeAndCredentials(url);
+  } else {
+    validateUrl(url, allowedHosts);
   }
 }
 
 /**
- * Validates that the hostname of a given URL is allowed.
+ * Validates that a given URL uses an allowed protocol, contains no credentials,
+ * and has an allowed hostname.
  *
  * @param url - The URL object to validate.
  * @param allowedHosts - A set of allowed hostnames.
- * @throws Error if the hostname is not in the allowlist.
+ * @throws Error if the protocol is not HTTP(S), credentials are present, or the hostname is not in the allowlist.
  */
 export function validateUrl(url: URL, allowedHosts: ReadonlySet<string>): void {
+  validateUrlSchemeAndCredentials(url);
+
   const { hostname } = url;
   if (!isHostAllowed(hostname, allowedHosts)) {
     throw new Error(`URL with hostname "${hostname}" is not allowed.`);
+  }
+}
+
+/**
+ * Validates that a URL uses an HTTP or HTTPS protocol, does not include credentials,
+ * and does not contain disallowed characters in its hostname.
+ *
+ * @param url - The URL object to validate.
+ * @throws Error if the protocol is not `http:` or `https:`, credentials are present,
+ * or the hostname contains disallowed characters.
+ */
+function validateUrlSchemeAndCredentials(url: URL): void {
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`URL with protocol "${url.protocol}" is not allowed.`);
+  }
+
+  if (url.username || url.password) {
+    throw new Error('URL must not contain credentials.');
+  }
+
+  if (DISALLOWED_HOST_CHARS_REGEX.test(url.hostname)) {
+    throw new Error(
+      `URL with hostname "${url.hostname}" contains characters that are not allowed.`,
+    );
   }
 }
 
@@ -107,12 +137,14 @@ export function sanitizeRequestHeaders(
  * @param headerName - The name of the header to validate (e.g., 'host', 'x-forwarded-host').
  * @param headerValue - The value of the header to validate.
  * @param allowedHosts - A set of allowed hostnames.
+ * @param disableHostCheck - Whether to skip the allowed-hosts allowlist check (syntax is still validated).
  * @throws Error if the header value is invalid or the hostname is not in the allowlist.
  */
 function verifyHostAllowed(
   headerName: string,
   headerValue: string,
   allowedHosts: ReadonlySet<string>,
+  disableHostCheck: boolean,
 ): void {
   const url = `http://${headerValue}`;
   if (!URL.canParse(url)) {
@@ -120,13 +152,20 @@ function verifyHostAllowed(
   }
 
   const { hostname, pathname, search, hash, username, password } = new URL(url);
-  if (pathname !== '/' || search || hash || username || password) {
+  if (
+    DISALLOWED_HOST_CHARS_REGEX.test(headerValue) ||
+    pathname !== '/' ||
+    search ||
+    hash ||
+    username ||
+    password
+  ) {
     throw new Error(
       `Header "${headerName}" with value "${headerValue}" contains characters that are not allowed.`,
     );
   }
 
-  if (!isHostAllowed(hostname, allowedHosts)) {
+  if (!disableHostCheck && !isHostAllowed(hostname, allowedHosts)) {
     throw new Error(`Header "${headerName}" with value "${headerValue}" is not allowed.`);
   }
 }
@@ -145,36 +184,41 @@ function validateHeaders(
   disableHostCheck: boolean,
 ): void {
   const headers = request.headers;
-  for (const headerName of HOST_HEADERS_TO_VALIDATE) {
-    const headerValue = getFirstHeaderValue(headers.get(headerName));
-    if (headerValue && !disableHostCheck) {
-      verifyHostAllowed(headerName, headerValue, allowedHosts);
-    }
+
+  // `Host` is a single-value header (RFC 9110 §7.2) and must not be comma-split.
+  const hostHeader = headers.get('host')?.trim();
+  if (hostHeader !== undefined) {
+    verifyHostAllowed('host', hostHeader, allowedHosts, disableHostCheck);
+  }
+
+  const xForwardedHost = getFirstHeaderValue(headers.get('x-forwarded-host'));
+  if (xForwardedHost !== undefined) {
+    verifyHostAllowed('x-forwarded-host', xForwardedHost, allowedHosts, disableHostCheck);
   }
 
   const forwarded = headers.get('forwarded');
-  if (forwarded) {
+  if (forwarded !== null) {
     const forwardedParams = parseForwardedHeader(forwarded);
-    if (forwardedParams.host && !disableHostCheck) {
-      verifyHostAllowed('Forwarded "host"', forwardedParams.host, allowedHosts);
+    if (forwardedParams.host !== undefined) {
+      verifyHostAllowed('Forwarded "host"', forwardedParams.host, allowedHosts, disableHostCheck);
     }
-    if (forwardedParams.proto && !VALID_PROTO_REGEX.test(forwardedParams.proto)) {
+    if (forwardedParams.proto !== undefined && !VALID_PROTO_REGEX.test(forwardedParams.proto)) {
       throw new Error('Header "forwarded" proto parameter must be either "http" or "https".');
     }
   }
 
   const xForwardedPort = getFirstHeaderValue(headers.get('x-forwarded-port'));
-  if (xForwardedPort && !VALID_PORT_REGEX.test(xForwardedPort)) {
+  if (xForwardedPort !== undefined && !VALID_PORT_REGEX.test(xForwardedPort)) {
     throw new Error('Header "x-forwarded-port" must be a numeric value.');
   }
 
   const xForwardedProto = getFirstHeaderValue(headers.get('x-forwarded-proto'));
-  if (xForwardedProto && !VALID_PROTO_REGEX.test(xForwardedProto)) {
+  if (xForwardedProto !== undefined && !VALID_PROTO_REGEX.test(xForwardedProto)) {
     throw new Error('Header "x-forwarded-proto" must be either "http" or "https".');
   }
 
   const xForwardedPrefix = getFirstHeaderValue(headers.get('x-forwarded-prefix'));
-  if (xForwardedPrefix && !VALID_PREFIX_REGEX.test(xForwardedPrefix)) {
+  if (xForwardedPrefix !== undefined && !VALID_PREFIX_REGEX.test(xForwardedPrefix)) {
     throw new Error(
       'Header "x-forwarded-prefix" is invalid. It must start with a "/" and contain ' +
         'only alphanumeric characters, hyphens, and underscores, separated by single slashes.',

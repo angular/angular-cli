@@ -226,4 +226,121 @@ describe('createWebRequestFromNodeRequest (HTTP/2)', () => {
       delete (nodeRequest as { aborted?: boolean }).aborted;
     });
   });
+
+  describe('proxy and header security handling', () => {
+    it('should preserve quoted commas in legitimate Forwarded headers', async () => {
+      const nodeRequest = await extractNodeRequest(() => {
+        client
+          .request({
+            ':path': '/test',
+            ':method': 'GET',
+            forwarded: 'by="a,b";host=good.com;proto=https',
+          })
+          .end();
+      });
+
+      const webRequest = createWebRequestFromNodeRequest(nodeRequest, true);
+      expect(webRequest.url).toBe('https://good.com/test');
+    });
+
+    it('should reject quoted-comma Forwarded payloads and proxy-appended Forwarded headers', async () => {
+      const forwardedValues: Array<string | string[]> = [
+        'proto=https://good.com/injected#;a="b,";proto=https',
+        'host=good.com/injected#;a="b,";host=good.com',
+        'host=good.com?smuggled=1#;a="b,";host=good.com',
+        ['proto=https://good.com/injected#;a="b,"', 'host=good.com;proto=https'],
+        ['host=good.com/injected#;a="b,"', 'host=good.com;proto=https'],
+        ['host=good.com?smuggled=1#;a="b,"', 'host=good.com;proto=https'],
+      ];
+
+      for (const forwarded of forwardedValues) {
+        const forwardedEntries = Array.isArray(forwarded)
+          ? forwarded.flatMap((value) => ['forwarded', value])
+          : ['forwarded', forwarded];
+        const nodeRequest = await extractNodeRequest(() => {
+          client.request([':path', '/secret', ':method', 'GET', ...forwardedEntries]).end();
+        });
+
+        expect(() => createWebRequestFromNodeRequest(nodeRequest, true))
+          .withContext(`Forwarded: ${JSON.stringify(forwarded)}`)
+          .toThrowError();
+      }
+    });
+
+    it('should reject empty x-forwarded-host and forwarded host headers on path-like hostnames', async () => {
+      const headerCases: Array<Record<string, string>> = [
+        { 'x-forwarded-host': '' },
+        { 'x-forwarded-host': ',foo' },
+        { forwarded: 'host=' },
+        { forwarded: 'host=""' },
+      ];
+
+      for (const headers of headerCases) {
+        const nodeRequest = await extractNodeRequest(() => {
+          client
+            .request({
+              ':path': '/good.com/admin',
+              ':method': 'GET',
+              ...headers,
+            })
+            .end();
+        });
+
+        expect(() => createWebRequestFromNodeRequest(nodeRequest, true))
+          .withContext(JSON.stringify(headers))
+          .toThrowError();
+      }
+    });
+
+    it('should reject non-HTTP schemes and userinfo in proxy headers', async () => {
+      const headerCases: Array<Record<string, string>> = [
+        { 'x-forwarded-proto': 'ftp' },
+        { 'x-forwarded-proto': 'javascript' },
+        { 'x-forwarded-host': 'user:pass@good.com' },
+      ];
+
+      for (const headers of headerCases) {
+        const nodeRequest = await extractNodeRequest(() => {
+          client
+            .request({
+              ':path': '/test',
+              ':method': 'GET',
+              ...headers,
+            })
+            .end();
+        });
+
+        expect(() => createWebRequestFromNodeRequest(nodeRequest, true))
+          .withContext(JSON.stringify(headers))
+          .toThrowError();
+      }
+    });
+
+    it('should treat protocol-relative paths as pathnames and support IPv6 authority', async () => {
+      const protocolRelativeReq = await extractNodeRequest(() => {
+        client
+          .request({
+            ':path': '//evil.com/test',
+            ':method': 'GET',
+          })
+          .end();
+      });
+
+      const protocolRelativeWebReq = createWebRequestFromNodeRequest(protocolRelativeReq);
+      expect(protocolRelativeWebReq.url).toBe(`http://localhost:${port}//evil.com/test`);
+
+      const ipv6Req = await extractNodeRequest(() => {
+        client
+          .request({
+            ':path': '/test',
+            ':method': 'GET',
+            ':authority': '[::1]:4200',
+          })
+          .end();
+      });
+
+      const ipv6WebReq = createWebRequestFromNodeRequest(ipv6Req);
+      expect(ipv6WebReq.url).toBe('http://[::1]:4200/test');
+    });
+  });
 });

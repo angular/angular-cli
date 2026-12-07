@@ -9,7 +9,7 @@
 import { AngularAppEngine } from '@angular/ssr';
 import type { IncomingMessage } from 'node:http';
 import type { Http2ServerRequest } from 'node:http2';
-import { AngularAppEngineOptions } from '../../src/app-engine';
+import type { AngularAppEngineOptions } from '../../src/app-engine';
 import { getAllowedHostsFromEnv, getTrustProxyHeadersFromEnv } from './environment-options';
 import { attachNodeGlobalErrorHandlers } from './errors';
 import { createWebRequestFromNodeRequest } from './request';
@@ -85,10 +85,28 @@ export class AngularNodeAppEngine {
     request: IncomingMessage | Http2ServerRequest | Request,
     requestContext?: unknown,
   ): Promise<Response | null> {
-    const webRequest =
-      request instanceof Request
-        ? request
-        : createWebRequestFromNodeRequest(request, this.trustProxyHeaders);
+    let webRequest: Request;
+    if (request instanceof Request) {
+      webRequest = request;
+    } else {
+      try {
+        webRequest = createWebRequestFromNodeRequest(request, this.trustProxyHeaders);
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        // eslint-disable-next-line no-console
+        console.error(
+          `ERROR: Bad Request ("${request.url ?? ''}").\n` +
+            errorMessage +
+            '\n\nFor more information, see https://angular.dev/best-practices/security#preventing-server-side-request-forgery-ssrf',
+        );
+
+        return new Response('Invalid request.', {
+          status: 400,
+          statusText: 'Bad Request',
+          headers: { 'Content-Type': 'text/plain' },
+        });
+      }
+    }
 
     return this.angularAppEngine.handle(webRequest, requestContext);
   }

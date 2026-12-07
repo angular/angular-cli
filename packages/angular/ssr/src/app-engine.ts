@@ -37,7 +37,9 @@ export interface AngularAppEngineOptions {
    * balancer, or API gateway) and must *not* be provided by untrusted end users.
    *
    * If a `string[]` is provided, only those proxy headers are allowed.
-   * If `true`, all proxy headers are allowed.
+   * If `true`, all proxy headers are allowed. Note that `Forwarded` takes precedence over
+   * `X-Forwarded-*` headers, so prefer an explicit allowlist containing only the headers
+   * overwritten or stripped by your reverse proxy rather than `true`.
    * If `false` or not provided, proxy headers are ignored.
    *
    * @default false

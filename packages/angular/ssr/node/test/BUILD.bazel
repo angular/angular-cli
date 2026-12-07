@@ -1,5 +1,12 @@
+load("@aspect_rules_js//npm:defs.bzl", "npm_link_package")
 load("@devinfra//bazel/spec-bundling:index.bzl", "spec_bundle")
 load("//tools:defaults.bzl", "jasmine_test", "ts_project")
+
+npm_link_package(
+    name = "node_modules/@angular/ssr",
+    src = "//packages/angular/ssr:pkg",
+    package = "@angular/ssr",
+)
 
 ts_project(
     name = "unit_test_lib",
@@ -7,6 +14,7 @@ ts_project(
     srcs = glob(["**/*_spec.ts"]),
     tsconfig = "//:test-tsconfig-esm",
     deps = [
+        ":node_modules/@angular/ssr",
         "//:node_modules/@angular/common",
         "//:node_modules/@angular/compiler",
         "//:node_modules/@types/node",
