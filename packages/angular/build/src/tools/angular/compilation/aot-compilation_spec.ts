@@ -7,7 +7,7 @@
  */
 
 import assert from 'node:assert';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { initializeHash } from '../../../utils/hash';
 import type { AngularHostOptions } from '../angular-host';
@@ -24,6 +24,12 @@ describe('AotCompilation', () => {
     const baseTmpDir = process.env['TEST_TMPDIR'];
     assert(baseTmpDir, 'TEST_TMPDIR is not set');
     tempRoot = await mkdtemp(join(baseTmpDir, 'angular-cli-aot-compilation-test-'));
+  });
+
+  afterAll(async () => {
+    if (tempRoot) {
+      await rm(tempRoot, { recursive: true, force: true });
+    }
   });
 
   async function createProject(): Promise<string> {
