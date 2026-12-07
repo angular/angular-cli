@@ -7,10 +7,11 @@
  */
 
 import path from 'node:path';
+import type { Vite } from 'vitest/node';
 import { BuildOutputFileType } from '../../../../tools/esbuild/bundler-files';
 import { toPosixPath } from '../../../../utils/path';
 import type { ResultFile } from '../../../application/results';
-import { createVitestPlugins, rebasePath } from './plugins';
+import { createPackageConditionsPlugin, createVitestPlugins, rebasePath } from './plugins';
 
 describe('rebasePath', () => {
   it('rebases a path from fromRoot to toRoot in POSIX format', () => {
@@ -210,5 +211,58 @@ describe('createVitestPlugins', () => {
 
     const loadedSpec = await load(`${secondPhysicalRoot}/src/app/app.spec.ts`);
     expect(loadedSpec?.code).toBe('import "./spec-src-app-app-spec.js";');
+  });
+});
+
+describe('createPackageConditionsPlugin', () => {
+  // The conditions that the `vitest:config` plugin adds before this plugin runs.
+  function createVitestDefaults(): Vite.UserConfig {
+    return {
+      resolve: { conditions: ['node', 'development|production'] },
+      environments: { ssr: { resolve: { conditions: ['node', 'development|production'] } } },
+    };
+  }
+
+  function applyPlugin(customConditions: string[] | undefined, browser: boolean) {
+    const plugin = createPackageConditionsPlugin(customConditions, browser);
+    const config = createVitestDefaults();
+    const hook = plugin.config as { order: string; handler: (config: Vite.UserConfig) => void };
+
+    expect(plugin.enforce).toBe('post');
+    expect(hook.order).toBe('post');
+    hook.handler(config);
+
+    return {
+      client: config.resolve?.conditions,
+      ssr: config.environments?.['ssr']?.resolve?.conditions,
+    };
+  }
+
+  it('replaces the Vitest conditions with the development defaults', () => {
+    expect(applyPlugin(undefined, false)).toEqual({
+      client: ['es2015', 'es2020', 'node', 'module', 'development'],
+      ssr: ['es2015', 'es2020', 'node', 'module', 'development'],
+    });
+  });
+
+  it('replaces the Vitest conditions with the custom conditions', () => {
+    expect(applyPlugin(['my-condition'], false)).toEqual({
+      client: ['es2015', 'es2020', 'node', 'my-condition'],
+      ssr: ['es2015', 'es2020', 'node', 'my-condition'],
+    });
+  });
+
+  it('replaces the Vitest conditions with an empty list of custom conditions', () => {
+    expect(applyPlugin([], false)).toEqual({
+      client: ['es2015', 'es2020', 'node'],
+      ssr: ['es2015', 'es2020', 'node'],
+    });
+  });
+
+  it('uses the browser condition in place of the node condition in browser mode', () => {
+    expect(applyPlugin(['my-condition'], true)).toEqual({
+      client: ['es2015', 'es2020', 'browser', 'my-condition'],
+      ssr: ['es2015', 'es2020', 'node', 'my-condition'],
+    });
   });
 });
