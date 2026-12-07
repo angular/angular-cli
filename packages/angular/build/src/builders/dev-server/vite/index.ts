@@ -30,7 +30,7 @@ import {
 import type { NormalizedDevServerOptions } from '../options';
 import type { DevServerBuilderOutput } from '../output';
 import { handleUpdate, invalidateUpdatedFiles } from './hmr';
-import { setupServer } from './server';
+import { getDevServerConditions, setupServer } from './server';
 import {
   DevServerExternalResultMetadata,
   OutputAssetRecord,
@@ -436,6 +436,7 @@ export async function* serveWithVite(
         componentStyles,
         templateUpdates,
         loader,
+        getDevServerConditions(browserOptions),
         {
           ...browserOptions.define,
           'ngServerMode': 'false',
