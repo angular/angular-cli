@@ -220,6 +220,16 @@ export class AotCompilation extends TypeScriptCompilation {
       angularTypeScriptProgram = angularProgram.getTsProgram();
     }
 
+    // Persist the analyzed incremental state so the next rebuild can reuse it. The Angular
+    // compiler only stores it as a side effect of requesting template diagnostics, which are
+    // skipped when type checking is disabled (`NG_BUILD_TYPE_CHECK=0`). Without this, every
+    // rebuild would start a fresh compilation that re-analyzes and re-emits the whole program.
+    // Emits recorded later via `recordSuccessfulEmit` update this same state object.
+    angularCompiler.incrementalStrategy.setIncrementalState(
+      angularCompiler.incrementalCompilation.state,
+      angularCompiler.getCurrentProgram(),
+    );
+
     ensureSourceFileVersions(angularTypeScriptProgram);
 
     let oldProgram = this.#state?.typeScriptProgram;
