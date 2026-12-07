@@ -10,7 +10,8 @@ import type { BuilderContext, BuilderOutput } from '@angular-devkit/architect';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ApplicationBuilderInternalOptions } from '../../../application/options';
-import type { KarmaBuilderOptions, KarmaBuilderTransformsOptions } from '../../../karma';
+import type { KarmaBuilderTransformsOptions } from '../../../karma';
+import type { KarmaBuilderInternalOptions } from '../../../karma/options';
 import { type NormalizedUnitTestBuilderOptions, injectTestingPolyfills } from '../../options';
 import type { TestExecutor } from '../api';
 
@@ -91,7 +92,7 @@ export class KarmaExecutor implements TestExecutor {
       }
     }
 
-    const karmaOptions: KarmaBuilderOptions = {
+    const karmaOptions: KarmaBuilderInternalOptions = {
       karmaConfig,
       tsConfig: unitTestOptions.tsConfig ?? buildTargetOptions.tsConfig,
       polyfills: injectTestingPolyfills(unitTestOptions.polyfills ?? buildTargetOptions.polyfills),
@@ -110,6 +111,7 @@ export class KarmaExecutor implements TestExecutor {
       watch: unitTestOptions.watch,
       poll: buildTargetOptions.poll,
       preserveSymlinks: unitTestOptions.preserveSymlinks ?? buildTargetOptions.preserveSymlinks,
+      conditions: unitTestOptions.conditions,
       browsers: unitTestOptions.browsers?.join(','),
       codeCoverage: unitTestOptions.coverage.enabled,
       codeCoverageExclude: unitTestOptions.coverage.exclude,
@@ -167,7 +169,7 @@ export class KarmaExecutor implements TestExecutor {
       },
     } satisfies KarmaBuilderTransformsOptions;
 
-    const { execute } = await import('../../../karma');
+    const { execute } = await import('../../../karma/application_builder');
 
     yield* execute(karmaOptions, context, transformOptions);
   }
