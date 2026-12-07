@@ -16,7 +16,12 @@ import {
   normalizeTrustProxyHeaders,
   parseForwardedHeader,
 } from '../../src/utils/headers';
-import { sanitizeRequestHeaders, validateRequest, validateUrl } from '../../src/utils/validation';
+import {
+  resetUntrustedProxyHeadersWarnedForTests,
+  sanitizeRequestHeaders,
+  validateRequest,
+  validateUrl,
+} from '../../src/utils/validation';
 
 describe('Validation Utils', () => {
   describe('getFirstHeaderValue', () => {
@@ -705,6 +710,31 @@ describe('Validation Utils', () => {
       // underlying stream without teeing, immediately marking `req.bodyUsed` as `true`.
       expect(req.bodyUsed).toBeTrue();
       expect(await secured.text()).toBe('test body');
+    });
+
+    it('should warn only once about untrusted proxy headers', () => {
+      resetUntrustedProxyHeadersWarnedForTests();
+      const consoleWarnSpy = spyOn(console, 'warn');
+      const createRequest = () =>
+        new Request('http://example.com', {
+          headers: {
+            'host': 'example.com',
+            'x-forwarded-host': 'evil.com',
+            'x-forwarded-proto': 'https',
+          },
+        });
+
+      sanitizeRequestHeaders(createRequest(), normalizeTrustProxyHeaders(undefined));
+      const secured = sanitizeRequestHeaders(
+        createRequest(),
+        normalizeTrustProxyHeaders(undefined),
+      );
+
+      expect(consoleWarnSpy).toHaveBeenCalledOnceWith(
+        jasmine.stringContaining('"x-forwarded-host", "x-forwarded-proto"'),
+      );
+      expect(secured.headers.has('x-forwarded-host')).toBeFalse();
+      expect(secured.headers.has('x-forwarded-proto')).toBeFalse();
     });
 
     it('should preserve abort signal when removing unallowed headers', () => {
