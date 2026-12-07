@@ -46,7 +46,7 @@ export async function normalizeOptions(
   const buildTargetSpecifier = options.buildTarget ?? `::development`;
   const buildTarget = targetFromTargetString(buildTargetSpecifier, projectName, 'build');
 
-  // Load target options to determine preserveSymlinks setting
+  // Load target options to determine preserveSymlinks and conditions settings
   let buildTargetOptions: Record<string, unknown> | undefined;
   try {
     buildTargetOptions = await context.getTargetOptions(buildTarget);
@@ -56,6 +56,12 @@ export async function normalizeOptions(
     typeof buildTargetOptions?.preserveSymlinks === 'boolean'
       ? buildTargetOptions.preserveSymlinks
       : process.execArgv.includes('--preserve-symlinks');
+
+  // The build target options are not validated here, so only keep a valid list of conditions.
+  // An empty list is kept, since it removes the default conditions as it does in the build.
+  const conditions = Array.isArray(buildTargetOptions?.conditions)
+    ? buildTargetOptions.conditions.filter((c): c is string => typeof c === 'string')
+    : undefined;
 
   // Setup base paths based on workspace root and project information
   const workspaceRoot = canonicalizePath(context.workspaceRoot);
@@ -168,6 +174,7 @@ export async function normalizeOptions(
     dumpVirtualFiles: options.dumpVirtualFiles,
     listTests: options.listTests,
     preserveSymlinks,
+    conditions,
     polyfills,
     runnerConfig:
       typeof runnerConfig === 'string'
