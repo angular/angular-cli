@@ -162,7 +162,7 @@ export class MemoryLoadResultCache implements LoadResultCache {
     // added to (or removed from) the directory must regenerate them. The loop only runs
     // over directory dependencies, so caches without any stay a single map lookup.
     for (const [dir, affected] of this.#directoryDependencies) {
-      if (path.startsWith(dir.endsWith(sep) ? dir : dir + sep)) {
+      if (path === dir || path.startsWith(dir.endsWith(sep) ? dir : dir + sep)) {
         for (const key of affected) {
           this.#loadResults.delete(key);
         }

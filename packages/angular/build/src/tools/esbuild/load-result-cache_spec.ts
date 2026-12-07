@@ -137,6 +137,20 @@ describe('MemoryLoadResultCache', () => {
     expect(cache.get('file:/test/styles.css')).toBeUndefined();
   });
 
+  it('should invalidate cached results when the watched directory itself changes', async () => {
+    const result = {
+      contents: 'body { color: red; }',
+      loader: 'css' as const,
+      watchDirs: ['/test/app'],
+    };
+
+    await cache.put('file:/test/styles.css', result);
+
+    // A watcher can report the directory path itself, for example when it is removed or recreated
+    expect(cache.invalidate('/test/app')).toBeTrue();
+    expect(cache.get('file:/test/styles.css')).toBeUndefined();
+  });
+
   it('should clean up previous directory dependencies when put updates watchDirs', async () => {
     await cache.put('file:/test/styles.css', {
       contents: 'body { color: red; }',
