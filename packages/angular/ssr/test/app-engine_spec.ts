@@ -510,6 +510,18 @@ describe('AngularAppEngine', () => {
           ),
         );
       });
+
+      it('should return 400 for empty x-forwarded-host and non-HTTP request URLs', async () => {
+        for (const request of [
+          new Request('https://example.com/home', { headers: { 'x-forwarded-host': '' } }),
+          new Request('ftp://example.com/home'),
+        ]) {
+          consoleErrorSpy.calls.reset();
+          const response = await appEngine.handle(request);
+          expect(response?.status).toBe(400);
+          expect(consoleErrorSpy).toHaveBeenCalled();
+        }
+      });
     });
 
     describe('without allowed hosts configured', () => {

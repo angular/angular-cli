@@ -153,4 +153,72 @@ describe('createRequestUrl', () => {
     );
     expect(url.href).toBe('https://example.com:8443/test');
   });
+
+  it('should reject empty, missing, or invalid host, protocol, port, and path values', () => {
+    const cases: Array<{
+      headers: Record<string, string | undefined>;
+      url?: string;
+      error?: string;
+    }> = [
+      { headers: { host: 'localhost:8080', 'x-forwarded-host': '' }, url: '/good.com/admin' },
+      { headers: { host: 'localhost:8080', 'x-forwarded-host': ',foo' }, url: '/good.com/admin' },
+      { headers: { host: '' }, url: '/good.com/admin' },
+      { headers: { host: '', ':authority': 'example.com:8443' }, url: '/good.com/admin' },
+      { headers: {}, url: '/good.com/admin' },
+      { headers: { host: 'sub.good.com,.good.com/injected#' } },
+      { headers: { host: 'sub.good.com,.good.com' } },
+      { headers: { host: 'sub.good.com%2c.good.com' } },
+      { headers: { host: 'user:pass@good.com' } },
+      { headers: { host: '@good.com' } },
+      { headers: { host: 'good.com/' } },
+      { headers: { host: 'good.com?' } },
+      { headers: { host: 'good.com#' } },
+      { headers: { host: 'localhost:8080', 'x-forwarded-host': 'user:pass@good.com' } },
+      { headers: { host: 'example.com', 'x-forwarded-proto': '' } },
+      { headers: { host: 'example.com', 'x-forwarded-proto': 'ftp' } },
+      { headers: { host: 'example.com', 'x-forwarded-proto': 'javascript' } },
+      {
+        headers: { host: 'example.com', 'x-forwarded-port': '8443/evil#' },
+        error: 'Header "x-forwarded-port" must be a numeric value.',
+      },
+      { headers: { host: 'good.com' }, url: '@evil.com/test', error: 'Invalid request URL path.' },
+      { headers: { host: 'good.com' }, url: ':80/test', error: 'Invalid request URL path.' },
+    ];
+
+    for (const { headers, url = '/test', error } of cases) {
+      const expectation = expect(() =>
+        createRequestUrl(createRequest({ headers, url }), normalizeTrustProxyHeaders(true)),
+      ).withContext(`${JSON.stringify(headers)} ${url}`);
+      if (error) {
+        expectation.toThrowError(error);
+      } else {
+        expectation.toThrowError();
+      }
+    }
+  });
+
+  it('should support ":authority", empty "x-forwarded-port", uppercase proto, and IPv6 ports', () => {
+    for (const { headers, expected } of [
+      { headers: { ':authority': 'example.com:8443' }, expected: 'http://example.com:8443/test' },
+      {
+        headers: { host: 'example.com', 'x-forwarded-proto': 'HTTPS', 'x-forwarded-port': '' },
+        expected: 'https://example.com/test',
+      },
+      { headers: { host: '[::1]:4200' }, expected: 'http://[::1]:4200/test' },
+      {
+        headers: { host: '[::1]', 'x-forwarded-port': '4200' },
+        expected: 'http://[::1]:4200/test',
+      },
+      {
+        headers: { host: '[::1]:4200', 'x-forwarded-port': '8080' },
+        expected: 'http://[::1]:4200/test',
+      },
+    ]) {
+      const url = createRequestUrl(
+        createRequest({ headers, url: '/test' }),
+        normalizeTrustProxyHeaders(true),
+      );
+      expect(url.href).toBe(expected);
+    }
+  });
 });

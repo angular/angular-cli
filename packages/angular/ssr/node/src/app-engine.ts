@@ -9,7 +9,8 @@
 import { AngularAppEngine } from '@angular/ssr';
 import type { IncomingMessage } from 'node:http';
 import type { Http2ServerRequest } from 'node:http2';
-import { AngularAppEngineOptions } from '../../src/app-engine';
+import type { AngularAppEngineOptions } from '../../src/app-engine';
+import { createBadRequestResponse } from '../../src/utils/validation';
 import { getAllowedHostsFromEnv, getTrustProxyHeadersFromEnv } from './environment-options';
 import { attachNodeGlobalErrorHandlers } from './errors';
 import { createWebRequestFromNodeRequest } from './request';
@@ -83,10 +84,16 @@ export class AngularNodeAppEngine {
     request: IncomingMessage | Http2ServerRequest | Request,
     requestContext?: unknown,
   ): Promise<Response | null> {
-    const webRequest =
-      request instanceof Request
-        ? request
-        : createWebRequestFromNodeRequest(request, this.trustProxyHeaders);
+    let webRequest: Request;
+    if (request instanceof Request) {
+      webRequest = request;
+    } else {
+      try {
+        webRequest = createWebRequestFromNodeRequest(request, this.trustProxyHeaders);
+      } catch (error) {
+        return createBadRequestResponse(request.url ?? '', error, 'Invalid request.');
+      }
+    }
 
     return this.angularAppEngine.handle(webRequest, requestContext);
   }

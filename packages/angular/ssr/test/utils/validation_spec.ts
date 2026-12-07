@@ -72,6 +72,36 @@ describe('Validation Utils', () => {
       expect(() => validateUrl(new URL('http://google.com'), allowedHosts)).not.toThrow();
       expect(() => validateUrl(new URL('http://evil.com'), allowedHosts)).not.toThrow();
     });
+
+    it('should throw for non-HTTP(S) schemes, credentials, and disallowed hostname delimiters', () => {
+      for (const { url, error } of [
+        { url: 'ftp://example.com/page', error: 'URL with protocol "ftp:" is not allowed.' },
+        {
+          url: 'javascript://example.com/page',
+          error: 'URL with protocol "javascript:" is not allowed.',
+        },
+        { url: 'http://user:pass@example.com/', error: 'URL must not contain credentials.' },
+        {
+          url: 'http://sub.google.com,.google.com/',
+          error:
+            'URL with hostname "sub.google.com,.google.com" contains characters that are not allowed.',
+        },
+        {
+          url: 'http://sub.google.com%2c.google.com/',
+          error:
+            'URL with hostname "sub.google.com,.google.com" contains characters that are not allowed.',
+        },
+        {
+          url: 'http://sub.google.com\uff0c.google.com/',
+          error:
+            'URL with hostname "sub.google.com,.google.com" contains characters that are not allowed.',
+        },
+      ]) {
+        expect(() => validateUrl(new URL(url), new Set(['*'])))
+          .withContext(`URL: "${url}"`)
+          .toThrowError(error);
+      }
+    });
   });
 
   describe('validateRequest', () => {
@@ -213,6 +243,92 @@ describe('Validation Utils', () => {
           .withContext(`Prefix: "${prefix}"`)
           .not.toThrow();
       }
+    });
+
+    it('should enforce scheme and host syntax checks even when disableHostCheck is true', () => {
+      expect(() =>
+        validateRequest(new Request('ftp://example.com/page'), allowedHosts, true),
+      ).toThrowError('URL with protocol "ftp:" is not allowed.');
+      expect(() =>
+        validateRequest(
+          new Request('https://example.com/page', { headers: { 'host': 'example.com/evil' } }),
+          allowedHosts,
+          true,
+        ),
+      ).toThrowError(
+        'Header "host" with value "example.com/evil" contains characters that are not allowed.',
+      );
+    });
+
+    it('should reject commas and disallowed delimiters in Host without comma-splitting', () => {
+      const wildcardSubdomain = new Set(['*.good.com']);
+      for (const host of [
+        'sub.good.com,.good.com/injected#',
+        'sub.good.com,.good.com',
+        'sub.good.com%2c.good.com',
+        'good.com/',
+        'good.com?',
+        'good.com#',
+        '@good.com',
+        'good.com\\bad',
+      ]) {
+        const req = new Request('https://sub.good.com/page', { headers: { 'host': host } });
+        expect(() => validateRequest(req, wildcardSubdomain, false))
+          .withContext(`Host: "${host}"`)
+          .toThrowError(
+            `Header "host" with value "${host}" contains characters that are not allowed.`,
+          );
+      }
+
+      expect(() =>
+        validateRequest(
+          new Request('http://example.com', { headers: { 'host': 'example.com, evil.com' } }),
+          allowedHosts,
+          false,
+        ),
+      ).toThrowError('Header "host" contains an invalid value and cannot be parsed.');
+    });
+
+    it('should reject empty host, x-forwarded-host, and x-forwarded-proto values', () => {
+      const cases: Array<{ headers: Record<string, string>; error: string }> = [
+        {
+          headers: { 'host': '' },
+          error: 'Header "host" contains an invalid value and cannot be parsed.',
+        },
+        {
+          headers: { 'x-forwarded-host': '' },
+          error: 'Header "x-forwarded-host" contains an invalid value and cannot be parsed.',
+        },
+        {
+          headers: { 'x-forwarded-host': ', foo' },
+          error: 'Header "x-forwarded-host" contains an invalid value and cannot be parsed.',
+        },
+        {
+          headers: { 'x-forwarded-proto': '' },
+          error: 'Header "x-forwarded-proto" must be either "http" or "https".',
+        },
+        {
+          headers: { 'x-forwarded-proto': ', https' },
+          error: 'Header "x-forwarded-proto" must be either "http" or "https".',
+        },
+      ];
+
+      for (const { headers, error } of cases) {
+        const req = new Request('http://example.com', { headers });
+        expect(() => validateRequest(req, allowedHosts, false))
+          .withContext(JSON.stringify(headers))
+          .toThrowError(error);
+      }
+    });
+
+    it('should allow empty optional x-forwarded-port and x-forwarded-prefix headers', () => {
+      const req = new Request('http://example.com', {
+        headers: {
+          'x-forwarded-port': '',
+          'x-forwarded-prefix': '',
+        },
+      });
+      expect(() => validateRequest(req, allowedHosts, false)).not.toThrow();
     });
   });
 
