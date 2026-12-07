@@ -9,6 +9,9 @@
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import type { Http2ServerRequest } from 'node:http2';
 import {
+  DISALLOWED_HOST_CHARS_REGEX,
+  VALID_PORT_REGEX,
+  VALID_PROTO_REGEX,
   getFirstHeaderValue,
   isProxyHeaderAllowed,
   normalizeTrustProxyHeaders,
@@ -29,21 +32,6 @@ const HTTP2_PSEUDO_HEADERS: ReadonlySet<string> = new Set([
   ':path',
   ':status',
 ]);
-
-/**
- * Regular expression to validate that the protocol is either http or https (case-insensitive).
- */
-const VALID_PROTO_REGEX = /^https?$/i;
-
-/**
- * Regular expression to validate that the port is a numeric value.
- */
-const VALID_PORT_REGEX = /^\d+$/;
-
-/**
- * Regular expression matching characters that are not permitted in a host/authority value.
- */
-const INVALID_HOST_CHARS_REGEX = /[\s,/?#\\@]/;
 
 /**
  * Converts a Node.js `IncomingMessage` or `Http2ServerRequest` into a
@@ -184,7 +172,7 @@ export function createRequestUrl(
     }
   }
 
-  if (INVALID_HOST_CHARS_REGEX.test(hostnameWithPort)) {
+  if (DISALLOWED_HOST_CHARS_REGEX.test(hostnameWithPort)) {
     throw new Error('Invalid request origin.');
   }
 

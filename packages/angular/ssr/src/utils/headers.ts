@@ -12,6 +12,21 @@
 const TRUST_ALL_PROXY_HEADERS = '*';
 
 /**
+ * Regular expression to detect disallowed delimiter or whitespace characters in a host value.
+ */
+export const DISALLOWED_HOST_CHARS_REGEX = /[/?#@\\,;\s]/;
+
+/**
+ * Regular expression to validate that the port is a numeric value.
+ */
+export const VALID_PORT_REGEX = /^\d+$/;
+
+/**
+ * Regular expression to validate that the protocol is either http or https (case-insensitive).
+ */
+export const VALID_PROTO_REGEX = /^https?$/i;
+
+/**
  * RFC 9110 Section 5.6.2 `tchar` pattern matching a single HTTP token character.
  */
 const TOKEN_CHAR_REGEX = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]$/;

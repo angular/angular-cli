@@ -7,22 +7,14 @@
  */
 
 import { ɵisHostAllowed as isHostAllowed } from '@angular/platform-server';
-import { getFirstHeaderValue, isProxyHeaderAllowed, parseForwardedHeader } from './headers';
-
-/**
- * Regular expression to detect disallowed delimiter or whitespace characters in a host value.
- */
-const DISALLOWED_HOST_CHARS_REGEX = /[/?#@\\,;\s]/;
-
-/**
- * Regular expression to validate that the port is a numeric value.
- */
-const VALID_PORT_REGEX = /^\d+$/;
-
-/**
- * Regular expression to validate that the protocol is either http or https (case-insensitive).
- */
-const VALID_PROTO_REGEX = /^https?$/i;
+import {
+  DISALLOWED_HOST_CHARS_REGEX,
+  VALID_PORT_REGEX,
+  VALID_PROTO_REGEX,
+  getFirstHeaderValue,
+  isProxyHeaderAllowed,
+  parseForwardedHeader,
+} from './headers';
 
 /**
  * Regular expression to validate that the prefix is valid. Validates that the prefix is a valid path prefix and nothing else.
