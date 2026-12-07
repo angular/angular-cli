@@ -65,6 +65,47 @@ describeServeBuilder(executeDevServer, DEV_SERVER_BUILDER_INFO, (harness, setupT
       expect(content).toContain('HMR=${true}');
     });
 
+    it('clears a pending component update when a rebuild sends a page reload', async () => {
+      harness.useTarget('serve', {
+        ...BASE_OPTIONS,
+        watch: true,
+        hmr: true,
+      });
+
+      await harness.writeFile('src/main.ts', `import './app/app.module';`);
+      await harness.writeFile('src/app/app.component.html', '<h1>Welcome</h1>');
+
+      const componentId = `${harness.resolvePath('src/app/app.component.ts')}@AppComponent`;
+      const updateUrl = `/@ng/component?c=${encodeURIComponent(componentId)}`;
+      const fetchUpdate = async (baseUrl: string | undefined) =>
+        (await fetch(new URL(updateUrl, `${baseUrl}`))).text();
+
+      await harness.executeWithCases([
+        async ({ result }) => {
+          expect(result?.success).toBeTrue();
+          expect(await fetchUpdate(result?.baseUrl)).toBe('');
+
+          // A template only change is hot replaced and its update is kept for later page loads
+          await harness.modifyFile('src/app/app.component.html', (content) =>
+            content.replace('Welcome', 'Hello'),
+          );
+        },
+        async ({ result }) => {
+          expect(result?.success).toBeTrue();
+          expect(await fetchUpdate(result?.baseUrl)).toContain('Hello');
+
+          // A class change cannot be hot replaced and causes a page reload
+          await harness.modifyFile('src/app/app.component.ts', (content) =>
+            content.replace(`title = 'app';`, `title = 'app';\n  count = 1;`),
+          );
+        },
+        async ({ result }) => {
+          expect(result?.success).toBeTrue();
+          expect(await fetchUpdate(result?.baseUrl)).toBe('');
+        },
+      ]);
+    });
+
     it('sets ngHmrMode define to false when HMR is disabled', async () => {
       harness.useTarget('serve', {
         ...BASE_OPTIONS,
