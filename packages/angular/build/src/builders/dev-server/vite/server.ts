@@ -125,7 +125,7 @@ export function getDevServerConditions(
     optimization: normalizeOptimization(browserOptions.optimization).scripts,
   };
   const isNeutralServer =
-    typeof browserOptions.ssr === 'object' && browserOptions.ssr.platform === Platform.Neutral;
+    typeof browserOptions.ssr === 'object' && browserOptions.ssr?.platform === Platform.Neutral;
 
   return {
     browser: getPackageConditions({ ...options, platform: 'browser' }),
