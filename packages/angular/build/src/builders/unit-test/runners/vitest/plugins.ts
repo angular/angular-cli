@@ -21,6 +21,7 @@ import type {
 import { createBuildAssetsMiddleware } from '../../../../tools/vite/middlewares/assets-middleware';
 import type { NormalizedCachedOptions } from '../../../../utils/normalize-cache';
 import { toPosixPath } from '../../../../utils/path';
+import { getPackageConditions } from '../../../../utils/resolve-conditions';
 import { createProjectResolver } from '../../../../utils/resolve-project';
 import type { ResultFile } from '../../../application/results';
 import type { NormalizedUnitTestBuilderOptions } from '../../options';
@@ -57,6 +58,9 @@ interface VitestConfigPluginOptions {
   watch: boolean;
   isolate: boolean | undefined;
   preserveSymlinks?: boolean;
+
+  /** The `conditions` option of the build target. */
+  conditions?: string[];
 
   /** Vitest project options from the `runnerArgs` builder option. */
   runnerArgOptions?: Record<string, unknown>;
@@ -285,10 +289,16 @@ export async function createVitestConfigPlugin(
         },
         resolve: {
           mainFields: ['es2020', 'module', 'main'],
-          conditions: ['es2015', 'es2020', 'module', ...(browser ? ['browser'] : [])],
           preserveSymlinks: options.preserveSymlinks,
         },
       };
+
+      projectPlugins.push(
+        createPackageConditionsPlugin(
+          options.conditions,
+          !!browser || !!testConfig?.browser?.enabled,
+        ),
+      );
 
       const { optimizeDeps, resolve } = config;
       const projectOverrides: Vite.UserConfig & UserWorkspaceConfig = {
@@ -333,6 +343,52 @@ export async function createVitestConfigPlugin(
           projects: [projectConfig],
         },
       };
+    },
+  };
+}
+
+/**
+ * Creates a plugin that resolves packages with the same conditions as the test build.
+ *
+ * Vitest adds its own default conditions (`node` and `development|production`) in a `pre` plugin,
+ * and Vite concatenates the conditions of each configuration. The conditions are replaced in a
+ * `post` hook instead, so that the `conditions` build option, including an empty list, applies
+ * as it does in the build.
+ *
+ * @param customConditions The `conditions` option of the build target.
+ * @param browser Whether the tests run in a browser.
+ */
+export function createPackageConditionsPlugin(
+  customConditions: string[] | undefined,
+  browser: boolean,
+): Vite.Plugin {
+  // The test build is never optimized.
+  const optimization = false;
+
+  return {
+    name: 'angular:vitest-package-conditions',
+    enforce: 'post',
+    config: {
+      order: 'post',
+      handler(config: Vite.UserConfig) {
+        // Tests run in the `client` environment, except for the `node` test environment,
+        // which runs them in the `ssr` environment.
+        config.resolve ??= {};
+        config.resolve.conditions = getPackageConditions({
+          platform: browser ? 'browser' : 'node',
+          customConditions,
+          optimization,
+        });
+
+        config.environments ??= {};
+        const ssr = (config.environments['ssr'] ??= {});
+        ssr.resolve ??= {};
+        ssr.resolve.conditions = getPackageConditions({
+          platform: 'node',
+          customConditions,
+          optimization,
+        });
+      },
     },
   };
 }
