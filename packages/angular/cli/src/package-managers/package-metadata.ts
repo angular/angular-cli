@@ -107,3 +107,8 @@ export interface PackageManifest {
   /** Configuration for the `ng update` command. */
   'ng-update'?: NgUpdate;
 }
+
+/**
+ * A predicate that reports whether a package version is excluded from the release age gate.
+ */
+export type ReleaseAgeExcludeMatcher = (name: string, version: string) => boolean;

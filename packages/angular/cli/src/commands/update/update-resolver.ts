@@ -12,7 +12,12 @@ import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import npa from 'npm-package-arg';
 import * as semver from 'semver';
-import type { PackageManager, PackageManifest, PackageMetadata } from '../../package-managers';
+import type {
+  PackageManager,
+  PackageManifest,
+  PackageMetadata,
+  ReleaseAgeExcludeMatcher,
+} from '../../package-managers';
 
 export type VersionRange = string & { __VERSION_RANGE: void };
 type PeerVersionTransform = string | ((range: string) => string);
@@ -26,7 +31,14 @@ export class RegistryClient {
     private logger: logging.LoggerApi,
     readonly minReleaseAge: number = 0,
     private getRegistryName?: (name: string) => string,
+    private releaseAgeExclude?: ReleaseAgeExcludeMatcher,
   ) {}
+
+  isReleaseAgeExcluded(packageName: string, version: string): boolean {
+    const registryName = this.getRegistryName ? this.getRegistryName(packageName) : packageName;
+
+    return this.releaseAgeExclude?.(registryName, version) ?? false;
+  }
 
   async getMetadata(packageName: string): Promise<PackageMetadata | null> {
     const registryName = this.getRegistryName ? this.getRegistryName(packageName) : packageName;
@@ -74,7 +86,11 @@ function isReleaseAgeSatisfied(
   version: string,
 ): boolean {
   const minReleaseAge = registryClient.minReleaseAge;
-  if (!minReleaseAge || !metadata.time) {
+  if (
+    !minReleaseAge ||
+    !metadata.time ||
+    registryClient.isReleaseAgeExcluded(metadata.name, version)
+  ) {
     return true;
   }
 
@@ -861,6 +877,23 @@ async function checkCatalogUpdates(
   }
 }
 
+async function createRegistryClient(
+  packageManager: PackageManager,
+  logger: logging.LoggerApi,
+  getRegistryName: (name: string) => string,
+): Promise<RegistryClient> {
+  const minReleaseAge = await packageManager.getMinimumReleaseAge();
+  const releaseAgeExclude = minReleaseAge ? await packageManager.getReleaseAgeExclude() : undefined;
+
+  return new RegistryClient(
+    packageManager,
+    logger,
+    minReleaseAge,
+    getRegistryName,
+    releaseAgeExclude,
+  );
+}
+
 export async function resolveUserUpdatePlan(
   options: UpdateResolverOptions,
   packageManager: PackageManager,
@@ -912,8 +945,6 @@ export async function resolveUserUpdatePlan(
   options.to = _formatVersion(options.to);
   const usingYarn = options.packageManager === 'yarn';
 
-  const minReleaseAge = await packageManager.getMinimumReleaseAge();
-
   const getRegistryName = (name: string): string => {
     const specifier = npmDeps.get(name);
     if (specifier) {
@@ -923,7 +954,7 @@ export async function resolveUserUpdatePlan(
     return name;
   };
 
-  const registryClient = new RegistryClient(packageManager, logger, minReleaseAge, getRegistryName);
+  const registryClient = await createRegistryClient(packageManager, logger, getRegistryName);
 
   await checkCatalogUpdates(
     normalizedPackages,
