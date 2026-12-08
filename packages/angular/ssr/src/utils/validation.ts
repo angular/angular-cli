@@ -8,7 +8,7 @@
 
 import { ɵisHostAllowed as isHostAllowed } from '@angular/platform-server';
 import {
-  DISALLOWED_HOST_CHARS_REGEX,
+  VALID_HOST_REGEX,
   VALID_PORT_REGEX,
   VALID_PROTO_REGEX,
   getFirstHeaderValue,
@@ -69,7 +69,7 @@ export function validateRequest(
 
 /**
  * Validates that a given URL uses an HTTP(S) protocol, contains no credentials or disallowed
- * hostname delimiters, and has an allowed hostname.
+ * hostname characters, and has an allowed hostname.
  *
  * @param url - The URL object to validate.
  * @param allowedHosts - A set of allowed hostnames.
@@ -90,14 +90,13 @@ export function validateUrl(
     throw new Error('URL must not contain credentials.');
   }
 
-  const { hostname } = url;
-  if (hostname.includes(',') || hostname.includes(';')) {
-    throw new Error(`URL with hostname "${hostname}" contains characters that are not allowed.`);
-  }
-
-  if (!disableHostCheck && !isHostAllowed(hostname, allowedHosts)) {
-    throw new Error(`URL with hostname "${hostname}" is not allowed.`);
-  }
+  validateHost(
+    url.hostname,
+    url.hostname,
+    allowedHosts,
+    disableHostCheck,
+    `URL with hostname "${url.hostname}"`,
+  );
 }
 
 /**
@@ -138,6 +137,32 @@ export function sanitizeRequestHeaders(
 }
 
 /**
+ * Validates a host value against the valid host character allowlist and the allowed-hosts set.
+ *
+ * @param rawHost - The raw host string to check against `VALID_HOST_REGEX`.
+ * @param parsedHostname - The normalized hostname extracted from a parsed `URL`.
+ * @param allowedHosts - A set of allowed hostnames.
+ * @param disableHostCheck - Whether to skip the allowed-hosts allowlist check.
+ * @param errorPrefix - Context prefix for thrown error messages.
+ * @throws Error if the host contains disallowed characters or the hostname is not in the allowlist.
+ */
+function validateHost(
+  rawHost: string,
+  parsedHostname: string,
+  allowedHosts: ReadonlySet<string>,
+  disableHostCheck: boolean,
+  errorPrefix: string,
+): void {
+  if (!VALID_HOST_REGEX.test(rawHost)) {
+    throw new Error(`${errorPrefix} contains characters that are not allowed.`);
+  }
+
+  if (!disableHostCheck && !isHostAllowed(parsedHostname, allowedHosts)) {
+    throw new Error(`${errorPrefix} is not allowed.`);
+  }
+}
+
+/**
  * Validates a specific host header value against the allowed hosts.
  *
  * @param headerName - The name of the header to validate (e.g., 'host', 'x-forwarded-host').
@@ -157,20 +182,13 @@ function verifyHostAllowed(
     throw new Error(`Header "${headerName}" contains an invalid value and cannot be parsed.`);
   }
 
-  const { hostname } = new URL(url);
-  if (
-    DISALLOWED_HOST_CHARS_REGEX.test(headerValue) ||
-    hostname.includes(',') ||
-    hostname.includes(';')
-  ) {
-    throw new Error(
-      `Header "${headerName}" with value "${headerValue}" contains characters that are not allowed.`,
-    );
-  }
-
-  if (!disableHostCheck && !isHostAllowed(hostname, allowedHosts)) {
-    throw new Error(`Header "${headerName}" with value "${headerValue}" is not allowed.`);
-  }
+  validateHost(
+    headerValue,
+    new URL(url).hostname,
+    allowedHosts,
+    disableHostCheck,
+    `Header "${headerName}" with value "${headerValue}"`,
+  );
 }
 
 /**

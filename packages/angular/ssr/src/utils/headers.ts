@@ -12,9 +12,10 @@
 const TRUST_ALL_PROXY_HEADERS = '*';
 
 /**
- * Regular expression to detect disallowed delimiter or whitespace characters in a host value.
+ * Regular expression to allowlist valid host values (DNS hostnames, IPv4, or bracketed IPv6
+ * literals, with an optional numeric port).
  */
-export const DISALLOWED_HOST_CHARS_REGEX = /[/?#@\\,;\s]/;
+export const VALID_HOST_REGEX = /^(?:[a-zA-Z0-9._-]+|\[[0-9a-fA-F:.]+\])(?::\d+)?$/;
 
 /**
  * Regular expression to validate that the port is a numeric value.

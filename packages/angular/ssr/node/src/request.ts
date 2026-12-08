@@ -9,7 +9,7 @@
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import type { Http2ServerRequest } from 'node:http2';
 import {
-  DISALLOWED_HOST_CHARS_REGEX,
+  VALID_HOST_REGEX,
   VALID_PORT_REGEX,
   VALID_PROTO_REGEX,
   getFirstHeaderValue,
@@ -172,7 +172,7 @@ export function createRequestUrl(
     }
   }
 
-  if (DISALLOWED_HOST_CHARS_REGEX.test(hostnameWithPort)) {
+  if (!VALID_HOST_REGEX.test(hostnameWithPort)) {
     throw new Error('Invalid request origin.');
   }
 
@@ -181,18 +181,11 @@ export function createRequestUrl(
     throw new Error('Invalid request URL path.');
   }
 
-  let requestUrl: URL;
   try {
-    requestUrl = new URL(`${protocol}://${hostnameWithPort}${requestPath || '/'}`);
+    return new URL(`${protocol}://${hostnameWithPort}${requestPath || '/'}`);
   } catch {
     throw new Error('Invalid request origin.');
   }
-
-  if (requestUrl.hostname.includes(',') || requestUrl.hostname.includes(';')) {
-    throw new Error('Invalid request origin.');
-  }
-
-  return requestUrl;
 }
 
 /**

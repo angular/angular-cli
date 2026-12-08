@@ -214,8 +214,8 @@ describe('createRequestUrl', () => {
 
   it('should preserve quoted commas and array values in "forwarded" headers', () => {
     for (const forwarded of [
-      'by="a,b";host=good.com;proto=https',
-      ['by="a,b";host=good.com;proto=https', 'host=internal.local;proto=http'],
+      'by="a,b";host=good.test;proto=https',
+      ['by="a,b";host=good.test;proto=https', 'host=internal.local;proto=http'],
     ]) {
       const url = createRequestUrl(
         createRequest({
@@ -224,18 +224,18 @@ describe('createRequestUrl', () => {
         }),
         normalizeTrustProxyHeaders(true),
       );
-      expect(url.href).toBe('https://good.com/test');
+      expect(url.href).toBe('https://good.test/test');
     }
   });
 
   it('should reject quoted-comma and smuggled "forwarded" payloads', () => {
     for (const forwarded of [
-      'proto=https://good.com/injected#;a="b,";proto=https',
-      'host=good.com/injected#;a="b,";host=good.com',
-      'proto="https://good.com/injected#";a="b,"',
-      'host="good.com?smuggled=1#";a="b,"',
-      ['proto=https://good.com/injected#;a="b,"', 'host=good.com;proto=https'],
-      ['proto=https://good.com/injected#;a="b', 'for="1.2.3.4";proto=https;host=good.com'],
+      'proto=https://good.test/injected#;a="b,";proto=https',
+      'host=good.test/injected#;a="b,";host=good.test',
+      'proto="https://good.test/injected#";a="b,"',
+      'host="good.test?smuggled=1#";a="b,"',
+      ['proto=https://good.test/injected#;a="b,"', 'host=good.test;proto=https'],
+      ['proto=https://good.test/injected#;a="b', 'for="1.2.3.4";proto=https;host=good.test'],
     ]) {
       expect(() =>
         createRequestUrl(
@@ -254,21 +254,24 @@ describe('createRequestUrl', () => {
       url?: string;
       error?: string;
     }> = [
-      { headers: { host: 'localhost:8080', 'x-forwarded-host': '' }, url: '/good.com/admin' },
-      { headers: { host: 'localhost:8080', 'x-forwarded-host': ',foo' }, url: '/good.com/admin' },
-      { headers: { host: 'localhost:8080', 'forwarded': 'host=' }, url: '/good.com/admin' },
-      { headers: { host: '' }, url: '/good.com/admin' },
-      { headers: { host: '', ':authority': 'example.com:8443' }, url: '/good.com/admin' },
-      { headers: {}, url: '/good.com/admin' },
-      { headers: { host: 'sub.good.com,.good.com/injected#' } },
-      { headers: { host: 'sub.good.com,.good.com' } },
-      { headers: { host: 'sub.good.com%2c.good.com' } },
-      { headers: { host: 'user:pass@good.com' } },
-      { headers: { host: '@good.com' } },
-      { headers: { host: 'good.com/' } },
-      { headers: { host: 'good.com?' } },
-      { headers: { host: 'good.com#' } },
-      { headers: { host: 'localhost:8080', 'x-forwarded-host': 'user:pass@good.com' } },
+      { headers: { host: 'localhost:8080', 'x-forwarded-host': '' }, url: '/good.test/admin' },
+      { headers: { host: 'localhost:8080', 'x-forwarded-host': ',foo' }, url: '/good.test/admin' },
+      { headers: { host: 'localhost:8080', 'forwarded': 'host=' }, url: '/good.test/admin' },
+      { headers: { host: '' }, url: '/good.test/admin' },
+      { headers: { host: '', ':authority': 'example.com:8443' }, url: '/good.test/admin' },
+      { headers: {}, url: '/good.test/admin' },
+      { headers: { host: 'sub.good.test,.good.test/injected#' } },
+      { headers: { host: 'sub.good.test,.good.test' } },
+      { headers: { host: 'sub.good.test%2c.good.test' } },
+      { headers: { host: 'user:pass@good.test' } },
+      { headers: { host: '@good.test' } },
+      { headers: { host: 'good.test/' } },
+      { headers: { host: 'good.test?' } },
+      { headers: { host: 'good.test#' } },
+      { headers: { host: 'good.test:' } },
+      { headers: { host: 'good.test\x00' } },
+      { headers: { host: 'a!b.good.test' } },
+      { headers: { host: 'localhost:8080', 'x-forwarded-host': 'user:pass@good.test' } },
       { headers: { host: 'example.com', 'x-forwarded-proto': '' } },
       { headers: { host: 'example.com', 'x-forwarded-proto': 'ftp' } },
       { headers: { host: 'example.com', 'forwarded': 'proto=javascript' } },
@@ -276,8 +279,12 @@ describe('createRequestUrl', () => {
         headers: { host: 'example.com', 'x-forwarded-port': '8443/evil#' },
         error: 'Header "x-forwarded-port" must be a numeric value.',
       },
-      { headers: { host: 'good.com' }, url: '@evil.com/test', error: 'Invalid request URL path.' },
-      { headers: { host: 'good.com' }, url: ':80/test', error: 'Invalid request URL path.' },
+      {
+        headers: { host: 'good.test' },
+        url: '@evil.test/test',
+        error: 'Invalid request URL path.',
+      },
+      { headers: { host: 'good.test' }, url: ':80/test', error: 'Invalid request URL path.' },
     ];
 
     for (const { headers, url = '/test', error } of cases) {

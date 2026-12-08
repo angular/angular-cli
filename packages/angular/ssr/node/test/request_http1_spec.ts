@@ -236,18 +236,18 @@ describe('createWebRequestFromNodeRequest (HTTP/1.1)', () => {
           port,
           path: '/test',
           method: 'GET',
-          headers: { Forwarded: 'by="a,b";host=good.com;proto=https' },
+          headers: { Forwarded: 'by="a,b";host=good.test;proto=https' },
         }).end();
       });
 
-      expect(createWebRequestFromNodeRequest(nodeRequest, true).url).toBe('https://good.com/test');
+      expect(createWebRequestFromNodeRequest(nodeRequest, true).url).toBe('https://good.test/test');
     });
 
     it('should reject quoted-comma and proxy-appended Forwarded smuggling headers', async () => {
       const forwardedValues: Array<string | string[]> = [
-        'proto=https://good.com/injected#;a="b,";proto=https',
-        ['proto=https://good.com/injected#;a="b,"', 'host=good.com;proto=https'],
-        ['proto=https://good.com/injected#;a="b', 'for="1.2.3.4";proto=https;host=good.com'],
+        'proto=https://good.test/injected#;a="b,";proto=https',
+        ['proto=https://good.test/injected#;a="b,"', 'host=good.test;proto=https'],
+        ['proto=https://good.test/injected#;a="b', 'for="1.2.3.4";proto=https;host=good.test'],
       ];
 
       for (const forwarded of forwardedValues) {

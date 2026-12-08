@@ -234,11 +234,13 @@ describe('createWebRequestFromNodeRequest (HTTP/2)', () => {
           .request({
             ':path': '/test',
             ':method': 'GET',
-            forwarded: 'by="a,b";host=good.com;proto=https',
+            forwarded: 'by="a,b";host=good.test;proto=https',
           })
           .end();
       });
-      expect(createWebRequestFromNodeRequest(forwardedReq, true).url).toBe('https://good.com/test');
+      expect(createWebRequestFromNodeRequest(forwardedReq, true).url).toBe(
+        'https://good.test/test',
+      );
 
       const ipv6Req = await extractNodeRequest(() => {
         client
@@ -254,8 +256,8 @@ describe('createWebRequestFromNodeRequest (HTTP/2)', () => {
 
     it('should reject quoted-comma and proxy-appended Forwarded smuggling headers', async () => {
       const forwardedValues: Array<string | string[]> = [
-        'proto=https://good.com/injected#;a="b,";proto=https',
-        ['proto=https://good.com/injected#;a="b,"', 'host=good.com;proto=https'],
+        'proto=https://good.test/injected#;a="b,";proto=https',
+        ['proto=https://good.test/injected#;a="b,"', 'host=good.test;proto=https'],
       ];
 
       for (const forwarded of forwardedValues) {
