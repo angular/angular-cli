@@ -226,4 +226,52 @@ describe('createWebRequestFromNodeRequest (HTTP/2)', () => {
       delete (nodeRequest as { aborted?: boolean }).aborted;
     });
   });
+
+  describe('proxy and header security handling', () => {
+    it('should preserve quoted commas in legitimate Forwarded headers and support IPv6 authority', async () => {
+      const forwardedReq = await extractNodeRequest(() => {
+        client
+          .request({
+            ':path': '/test',
+            ':method': 'GET',
+            forwarded: 'by="a,b";host=good.test;proto=https',
+          })
+          .end();
+      });
+      expect(createWebRequestFromNodeRequest(forwardedReq, true).url).toBe(
+        'https://good.test/test',
+      );
+
+      const ipv6Req = await extractNodeRequest(() => {
+        client
+          .request({
+            ':path': '/test',
+            ':method': 'GET',
+            ':authority': '[::1]:4200',
+          })
+          .end();
+      });
+      expect(createWebRequestFromNodeRequest(ipv6Req).url).toBe('http://[::1]:4200/test');
+    });
+
+    it('should reject quoted-comma and proxy-appended Forwarded smuggling headers', async () => {
+      const forwardedValues: Array<string | string[]> = [
+        'proto=https://good.test/injected#;a="b,";proto=https',
+        ['proto=https://good.test/injected#;a="b,"', 'host=good.test;proto=https'],
+      ];
+
+      for (const forwarded of forwardedValues) {
+        const forwardedEntries = Array.isArray(forwarded)
+          ? forwarded.flatMap((value) => ['forwarded', value])
+          : ['forwarded', forwarded];
+        const nodeRequest = await extractNodeRequest(() => {
+          client.request([':path', '/secret', ':method', 'GET', ...forwardedEntries]).end();
+        });
+
+        expect(() => createWebRequestFromNodeRequest(nodeRequest, true))
+          .withContext(`Forwarded: ${JSON.stringify(forwarded)}`)
+          .toThrowError();
+      }
+    });
+  });
 });

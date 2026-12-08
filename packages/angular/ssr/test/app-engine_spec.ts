@@ -479,6 +479,8 @@ describe('AngularAppEngine', () => {
       appEngine = new AngularAppEngine({ trustProxyHeaders: true });
     });
 
+    afterAll(destroyAngularServerApp);
+
     beforeEach(() => {
       consoleErrorSpy = spyOn(console, 'error');
     });
@@ -539,6 +541,35 @@ describe('AngularAppEngine', () => {
           'Header "host" with value "example.com/evil" contains characters that are not allowed.',
         ),
       );
+    });
+
+    it('should return 400 for smuggled or malformed proxy and host headers', async () => {
+      const badRequests = [
+        new Request('https://example.com/home', {
+          headers: { 'forwarded': 'proto=https://example.com/injected#;a="b,";proto=https' },
+        }),
+        new Request('https://example.com/home', {
+          headers: { 'x-forwarded-host': '' },
+        }),
+        new Request('ftp://example.com/home'),
+      ];
+
+      for (const request of badRequests) {
+        consoleErrorSpy.calls.reset();
+        const response = await appEngine.handle(request);
+        expect(response?.status).toBe(400);
+        expect(consoleErrorSpy).toHaveBeenCalled();
+      }
+    });
+
+    it('should allow valid RFC 7239 forwarded header with quoted comma', async () => {
+      const request = new Request('https://example.com/home', {
+        headers: { 'forwarded': 'by="a,b";host=example.com;proto=https' },
+      });
+      const response = await appEngine.handle(request);
+      expect(response?.status).toBe(200);
+      expect(await response?.text()).toContain('Home works');
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
     });
   });
 

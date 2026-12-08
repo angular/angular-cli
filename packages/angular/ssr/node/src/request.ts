@@ -9,6 +9,9 @@
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import type { Http2ServerRequest } from 'node:http2';
 import {
+  VALID_HOST_REGEX,
+  VALID_PORT_REGEX,
+  VALID_PROTO_REGEX,
   getFirstHeaderValue,
   isProxyHeaderAllowed,
   normalizeTrustProxyHeaders,
@@ -41,9 +44,11 @@ const HTTP2_PSEUDO_HEADERS: ReadonlySet<string> = new Set([
  * @param trustProxyHeaders - A boolean or an array of proxy headers to trust when constructing the request URL.
  *
  * @remarks
- * When `trustProxyHeaders` is enabled, headers such as `Forwarded`, `X-Forwarded-Host`, and
- * `X-Forwarded-Prefix` should ideally be strictly validated at a higher infrastructure
- * level (e.g., at the reverse proxy or API gateway) before reaching the application.
+ * When `trustProxyHeaders` is enabled, headers such as `Forwarded`, `X-Forwarded-Host`,
+ * `X-Forwarded-Proto`, and `X-Forwarded-Port` must be strictly validated and stripped or overwritten
+ * at a higher infrastructure level (e.g., at the reverse proxy or API gateway) before reaching the
+ * application. Note that `Forwarded` takes precedence over `X-Forwarded-*` headers when both are
+ * allowed.
  *
  * @returns A Web Standard `Request` object.
  */
@@ -52,6 +57,7 @@ export function createWebRequestFromNodeRequest(
   trustProxyHeaders?: boolean | readonly string[],
 ): Request {
   const trustProxyHeadersNormalized = normalizeTrustProxyHeaders(trustProxyHeaders);
+  const requestUrl = createRequestUrl(nodeRequest, trustProxyHeadersNormalized);
   const { headers, method = 'GET' } = nodeRequest;
   const withBody = method !== 'GET' && method !== 'HEAD';
   const referrer = headers.referer && URL.canParse(headers.referer) ? headers.referer : undefined;
@@ -64,7 +70,7 @@ export function createWebRequestFromNodeRequest(
     nodeRequest.once('close', () => nodeRequest.off('aborted', onAbort));
   }
 
-  return new Request(createRequestUrl(nodeRequest, trustProxyHeadersNormalized), {
+  return new Request(requestUrl, {
     method,
     signal: controller.signal,
     headers: createRequestHeaders(headers),
@@ -107,9 +113,11 @@ function createRequestHeaders(nodeHeaders: IncomingHttpHeaders): Headers {
  * @param trustProxyHeaders - A set of allowed proxy headers.
  *
  * @remarks
- * When `trustProxyHeaders` is enabled, headers such as `Forwarded`, `X-Forwarded-Host`, and
- * `X-Forwarded-Prefix` should ideally be strictly validated at a higher infrastructure
- * level (e.g., at the reverse proxy or API gateway) before reaching the application.
+ * When `trustProxyHeaders` is enabled, headers such as `Forwarded`, `X-Forwarded-Host`,
+ * `X-Forwarded-Proto`, and `X-Forwarded-Port` must be strictly validated and stripped or overwritten
+ * at a higher infrastructure level (e.g., at the reverse proxy or API gateway) before reaching the
+ * application. Note that `Forwarded` takes precedence over `X-Forwarded-*` headers when both are
+ * allowed.
  *
  * @returns A `URL` object representing the request URL.
  */
@@ -124,13 +132,18 @@ export function createRequestUrl(
     originalUrl,
   } = nodeRequest as IncomingMessage & { originalUrl?: string };
 
-  const forwardedHeaderValue = getAllowedProxyHeaderValue(headers, 'forwarded', trustProxyHeaders);
-  const forwardedParams = parseForwardedHeader(forwardedHeaderValue);
+  const forwardedParams = parseForwardedHeader(
+    isProxyHeaderAllowed('forwarded', trustProxyHeaders) ? headers['forwarded'] : undefined,
+  );
 
   const protocol =
     forwardedParams.proto ??
     getAllowedProxyHeaderValue(headers, 'x-forwarded-proto', trustProxyHeaders) ??
     ('encrypted' in socket && socket.encrypted ? 'https' : 'http');
+
+  if (!VALID_PROTO_REGEX.test(protocol)) {
+    throw new Error('Invalid request protocol.');
+  }
 
   const hostname =
     forwardedParams.host ??
@@ -142,15 +155,37 @@ export function createRequestUrl(
     throw new Error('host value cannot be an array.');
   }
 
+  if (!hostname) {
+    throw new Error('Invalid request origin.');
+  }
+
   let hostnameWithPort = hostname;
-  if (!hostname?.includes(':')) {
+  const hasPort = hostname.startsWith('[') ? hostname.includes(']:') : hostname.includes(':');
+  if (!hasPort) {
     const port = getAllowedProxyHeaderValue(headers, 'x-forwarded-port', trustProxyHeaders);
     if (port) {
+      if (!VALID_PORT_REGEX.test(port)) {
+        throw new Error('Header "x-forwarded-port" must be a numeric value.');
+      }
+
       hostnameWithPort += `:${port}`;
     }
   }
 
-  return new URL(`${protocol}://${hostnameWithPort}${originalUrl ?? url}`);
+  if (!VALID_HOST_REGEX.test(hostnameWithPort)) {
+    throw new Error('Invalid request origin.');
+  }
+
+  const requestPath = originalUrl ?? url;
+  if (requestPath && !requestPath.startsWith('/')) {
+    throw new Error('Invalid request URL path.');
+  }
+
+  try {
+    return new URL(`${protocol}://${hostnameWithPort}${requestPath || '/'}`);
+  } catch {
+    throw new Error('Invalid request origin.');
+  }
 }
 
 /**
