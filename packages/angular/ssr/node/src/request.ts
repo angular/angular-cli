@@ -9,6 +9,9 @@
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import type { Http2ServerRequest } from 'node:http2';
 import {
+  VALID_HOST_REGEX,
+  VALID_PORT_REGEX,
+  VALID_PROTO_REGEX,
   getFirstHeaderValue,
   isProxyHeaderAllowed,
   normalizeTrustProxyHeaders,
@@ -118,6 +121,10 @@ export function createRequestUrl(
     getAllowedProxyHeaderValue(headers, 'x-forwarded-proto', trustProxyHeaders) ??
     ('encrypted' in socket && socket.encrypted ? 'https' : 'http');
 
+  if (!VALID_PROTO_REGEX.test(protocol)) {
+    throw new Error('Invalid request protocol.');
+  }
+
   const hostname =
     getAllowedProxyHeaderValue(headers, 'x-forwarded-host', trustProxyHeaders) ??
     headers.host ??
@@ -127,15 +134,37 @@ export function createRequestUrl(
     throw new Error('host value cannot be an array.');
   }
 
+  if (!hostname) {
+    throw new Error('Invalid request origin.');
+  }
+
   let hostnameWithPort = hostname;
-  if (!hostname?.includes(':')) {
+  const hasPort = hostname.startsWith('[') ? hostname.includes(']:') : hostname.includes(':');
+  if (!hasPort) {
     const port = getAllowedProxyHeaderValue(headers, 'x-forwarded-port', trustProxyHeaders);
     if (port) {
+      if (!VALID_PORT_REGEX.test(port)) {
+        throw new Error('Header "x-forwarded-port" must be a numeric value.');
+      }
+
       hostnameWithPort += `:${port}`;
     }
   }
 
-  return new URL(`${protocol}://${hostnameWithPort}${originalUrl ?? url}`);
+  if (!VALID_HOST_REGEX.test(hostnameWithPort)) {
+    throw new Error('Invalid request origin.');
+  }
+
+  const requestPath = originalUrl ?? url;
+  if (requestPath && !requestPath.startsWith('/')) {
+    throw new Error('Invalid request URL path.');
+  }
+
+  try {
+    return new URL(`${protocol}://${hostnameWithPort}${requestPath || '/'}`);
+  } catch {
+    throw new Error('Invalid request origin.');
+  }
 }
 
 /**
