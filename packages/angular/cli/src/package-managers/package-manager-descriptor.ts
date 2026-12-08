@@ -14,7 +14,7 @@
 
 import { ErrorInfo } from './error';
 import { Logger } from './logger';
-import { PackageManifest, PackageMetadata } from './package-metadata';
+import { PackageManifest, PackageMetadata, ReleaseAgeExcludeMatcher } from './package-metadata';
 import { InstalledPackage } from './package-tree';
 import {
   parseBunDependencies,
@@ -25,6 +25,7 @@ import {
   parseNpmLikeManifest,
   parseNpmLikeMetadata,
   parsePnpmReleaseAge,
+  parsePnpmReleaseAgeExclude,
   parseYarnClassicDependencies,
   parseYarnClassicError,
   parseYarnClassicManifest,
@@ -107,6 +108,9 @@ export interface PackageManagerDescriptor {
   /** The command to get the release age configuration value. */
   readonly getReleaseAgeConfigCommand?: readonly string[];
 
+  /** The command to get the packages that are excluded from the release age gate. */
+  readonly getReleaseAgeExcludeConfigCommand?: readonly string[];
+
   /** The command to get the current package name. */
   readonly getPackageNameCommand?: readonly string[];
 
@@ -152,6 +156,12 @@ export interface PackageManagerDescriptor {
 
     /** A function to parse the output of the release age config command. */
     getReleaseAge?: (output: string, version: string) => number;
+
+    /**
+     * A function to parse the output of the release age exclude config command into a predicate
+     * that reports whether a package version is excluded from the release age gate.
+     */
+    getReleaseAgeExclude?: (output: string) => ReleaseAgeExcludeMatcher;
   };
 
   /** A function that checks if a structured error represents a "package not found" error. */
@@ -292,6 +302,7 @@ export const SUPPORTED_PACKAGE_MANAGERS = {
     versionCommand: ['--version'],
     listDependenciesCommand: ['list', '--depth=0', '--json'],
     getReleaseAgeConfigCommand: ['config', 'get', 'minimum-release-age'],
+    getReleaseAgeExcludeConfigCommand: ['config', 'get', 'minimum-release-age-exclude', '--json'],
     getPackageNameCommand: ['pkg', 'get', 'name'],
     getManifestCommand: ['view', '--json'],
     viewCommandFieldArgFormatter: (fields) => [...fields],
@@ -301,6 +312,7 @@ export const SUPPORTED_PACKAGE_MANAGERS = {
       getRegistryMetadata: parseNpmLikeMetadata,
       getError: parseNpmLikeError,
       getReleaseAge: parsePnpmReleaseAge,
+      getReleaseAgeExclude: parsePnpmReleaseAgeExclude,
     },
     isNotFound: isKnownNotFound,
   },
