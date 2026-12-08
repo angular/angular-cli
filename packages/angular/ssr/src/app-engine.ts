@@ -14,7 +14,11 @@ import { ensureError } from './utils/error';
 import { getFirstHeaderValue, normalizeTrustProxyHeaders } from './utils/headers';
 import { createRedirectResponse } from './utils/redirect';
 import { joinUrlParts } from './utils/url';
-import { sanitizeRequestHeaders, validateRequest } from './utils/validation';
+import {
+  createBadRequestResponse,
+  sanitizeRequestHeaders,
+  validateRequest,
+} from './utils/validation';
 
 /**
  * Options for the Angular server application engine.
@@ -37,7 +41,9 @@ export interface AngularAppEngineOptions {
    * balancer, or API gateway) and must *not* be provided by untrusted end users.
    *
    * If a `string[]` is provided, only those proxy headers are allowed.
-   * If `true`, all proxy headers are allowed.
+   * If `true`, all proxy headers are allowed. Note that `Forwarded` takes precedence over
+   * `X-Forwarded-*` headers, so prefer an explicit allowlist containing only the headers
+   * overwritten or stripped by your reverse proxy rather than `true`.
    * If `false` or not provided, proxy headers are ignored.
    *
    * @default false
@@ -169,7 +175,7 @@ export class AngularAppEngine {
     try {
       validateRequest(securedRequest, allowedHost, AngularAppEngine.ɵdisableAllowedHostsCheck);
     } catch (error) {
-      return this.handleValidationError(securedRequest.url, error as Error);
+      return createBadRequestResponse(securedRequest.url, error);
     }
 
     try {
@@ -308,28 +314,5 @@ export class AngularAppEngine {
     const potentialLocale = getPotentialLocaleIdFromUrl(url, basePath);
 
     return this.getEntryPointExports(potentialLocale) ?? this.getEntryPointExports('');
-  }
-
-  /**
-   * Handles validation errors by logging the error and returning an appropriate response.
-   *
-   * @param url - The URL of the request.
-   * @param error - The validation error to handle.
-   * @returns A `Response` object with a 400 status code.
-   */
-  private handleValidationError(url: string, error: Error): Response {
-    const errorMessage = error.message;
-    // eslint-disable-next-line no-console
-    console.error(
-      `ERROR: Bad Request ("${url}").\n` +
-        errorMessage +
-        '\n\nFor more information, see https://angular.dev/best-practices/security#preventing-server-side-request-forgery-ssrf',
-    );
-
-    return new Response(errorMessage, {
-      status: 400,
-      statusText: 'Bad Request',
-      headers: { 'Content-Type': 'text/plain' },
-    });
   }
 }

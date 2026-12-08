@@ -227,4 +227,44 @@ describe('createWebRequestFromNodeRequest (HTTP/1.1)', () => {
       delete (nodeRequest as { aborted?: boolean }).aborted;
     });
   });
+
+  describe('proxy and header security handling', () => {
+    it('should preserve quoted commas in legitimate Forwarded headers', async () => {
+      const nodeRequest = await extractNodeRequest(() => {
+        request({
+          host: 'localhost',
+          port,
+          path: '/test',
+          method: 'GET',
+          headers: { Forwarded: 'by="a,b";host=good.test;proto=https' },
+        }).end();
+      });
+
+      expect(createWebRequestFromNodeRequest(nodeRequest, true).url).toBe('https://good.test/test');
+    });
+
+    it('should reject quoted-comma and proxy-appended Forwarded smuggling headers', async () => {
+      const forwardedValues: Array<string | string[]> = [
+        'proto=https://good.test/injected#;a="b,";proto=https',
+        ['proto=https://good.test/injected#;a="b,"', 'host=good.test;proto=https'],
+        ['proto=https://good.test/injected#;a="b', 'for="1.2.3.4";proto=https;host=good.test'],
+      ];
+
+      for (const forwarded of forwardedValues) {
+        const nodeRequest = await extractNodeRequest(() => {
+          request({
+            host: 'localhost',
+            port,
+            path: '/secret',
+            method: 'GET',
+            headers: { Forwarded: forwarded },
+          }).end();
+        });
+
+        expect(() => createWebRequestFromNodeRequest(nodeRequest, true))
+          .withContext(`Forwarded: ${JSON.stringify(forwarded)}`)
+          .toThrowError();
+      }
+    });
+  });
 });
