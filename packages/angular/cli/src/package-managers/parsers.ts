@@ -16,7 +16,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { compare, valid, validRange } from 'semver';
 import { ErrorInfo } from './error';
 import { Logger } from './logger';
-import { PackageManifest, PackageMetadata } from './package-metadata';
+import { PackageManifest, PackageMetadata, ReleaseAgeExcludeMatcher } from './package-metadata';
 import { InstalledPackage } from './package-tree';
 
 const MAX_LOG_LENGTH = 1024;
@@ -1005,6 +1005,52 @@ export function parsePnpmReleaseAge(output: string, version: string): number {
   const minutes = parseInt(value, 10);
 
   return isNaN(minutes) ? 0 : minutes * 60000;
+}
+
+/**
+ * Parses the JSON output of the pnpm minimum-release-age-exclude config command.
+ *
+ * Each entry is a package name or a name pattern using `*` and `?` wildcards (e.g. `@scope/*`).
+ * A package name can be followed by a union of exact versions (e.g. `foo@1.0.0 || 1.0.1`),
+ * in which case only those versions are excluded.
+ * @param output The JSON output to parse.
+ * @returns A predicate that reports whether a package version is excluded from the release age gate.
+ */
+export function parsePnpmReleaseAgeExclude(output: string): ReleaseAgeExcludeMatcher {
+  const value = output.trim();
+  const parsed: unknown = !value || value === 'undefined' ? [] : JSON.parse(value);
+  const entries = (Array.isArray(parsed) ? parsed : [parsed]).filter(
+    (entry): entry is string => typeof entry === 'string',
+  );
+
+  const rules = entries.map((entry) => {
+    const versionIndex = entry.indexOf('@', 1);
+    const name = versionIndex === -1 ? entry : entry.slice(0, versionIndex);
+    const pattern = name.replace(/[|\\{}()[\]^$+*?.]/g, (ch) =>
+      ch === '*' ? '.*' : ch === '?' ? '.' : `\\${ch}`,
+    );
+
+    return {
+      name: new RegExp(`^${pattern}$`),
+      versions:
+        versionIndex === -1
+          ? undefined
+          : entry
+              .slice(versionIndex + 1)
+              .split('||')
+              .map((version) => valid(version.trim()))
+              .filter((version) => version !== null),
+    };
+  });
+
+  return (name, version) => {
+    const normalizedVersion = valid(version) ?? version;
+
+    return rules.some(
+      (rule) =>
+        rule.name.test(name) && (!rule.versions || rule.versions.includes(normalizedVersion)),
+    );
+  };
 }
 
 /**
