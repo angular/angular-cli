@@ -116,6 +116,11 @@ export class AngularAppEngine {
   private readonly entryPointsCache = new Map<string, Promise<EntryPointExports>>();
 
   /**
+   * Whether the warning about untrusted proxy headers has already been logged.
+   */
+  #untrustedProxyHeadersWarned = false;
+
+  /**
    * Creates a new instance of the Angular server application engine.
    * @param options Options for the Angular server application engine.
    */
@@ -170,7 +175,15 @@ export class AngularAppEngine {
    */
   async handle(request: Request, requestContext?: unknown): Promise<Response | null> {
     const allowedHost = this.allowedHosts;
-    const securedRequest = sanitizeRequestHeaders(request, this.trustProxyHeaders);
+    // Warn only once, as any client can send these headers and a proxy adds them to every request.
+    const securedRequest = sanitizeRequestHeaders(
+      request,
+      this.trustProxyHeaders,
+      !this.#untrustedProxyHeadersWarned,
+    );
+    if (securedRequest !== request) {
+      this.#untrustedProxyHeadersWarned = true;
+    }
 
     try {
       validateRequest(securedRequest, allowedHost, AngularAppEngine.ɵdisableAllowedHostsCheck);

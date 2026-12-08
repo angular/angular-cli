@@ -23,6 +23,11 @@ import {
 const VALID_PREFIX_REGEX = /^\/([a-z0-9_-]+\/)*[a-z0-9_-]*$/i;
 
 /**
+ * The maximum number of untrusted proxy header names listed in the warning.
+ */
+const MAX_UNTRUSTED_PROXY_HEADERS_IN_WARNING = 10;
+
+/**
  * Logs a bad-request validation error and creates a plain-text `400 Bad Request` response.
  *
  * @param url - The request URL string to include in the server error log.
@@ -100,60 +105,52 @@ export function validateUrl(
 }
 
 /**
- * Whether the warning about untrusted proxy headers has already been logged.
- */
-let untrustedProxyHeadersWarned = false;
-
-/**
- * Resets the untrusted proxy headers warning so that it is logged again. Only intended for tests.
- */
-export function resetUntrustedProxyHeadersWarnedForTests(): void {
-  untrustedProxyHeadersWarned = false;
-}
-
-/**
  * Sanitizes the proxy headers of a request by removing unallowed `X-Forwarded-*` headers.
  * If no headers need to be removed, the original request is returned unchanged.
  *
  * @param request - The incoming `Request` object to sanitize.
  * @param trustProxyHeaders - A set of allowed proxy headers.
+ * @param warn - Whether to log a warning listing the removed headers.
  * @returns The sanitized request, or the original request if no changes were needed.
  */
 export function sanitizeRequestHeaders(
   request: Request,
   trustProxyHeaders: ReadonlySet<string>,
+  warn = true,
 ): Request {
-  const untrustedHeaders: string[] = [];
+  let headersDeleted = false;
+  const untrustedHeaders: string[] | undefined = warn ? [] : undefined;
   const headers = new Headers();
 
   for (const [key, value] of request.headers) {
     const lowerKey = key.toLowerCase();
     const isProxyHeader = lowerKey === 'forwarded' || lowerKey.startsWith('x-forwarded-');
     if (isProxyHeader && !isProxyHeaderAllowed(lowerKey, trustProxyHeaders)) {
-      untrustedHeaders.push(key);
+      headersDeleted = true;
+      untrustedHeaders?.push(key);
     } else {
       headers.set(key, value);
     }
   }
 
-  if (untrustedHeaders.length === 0) {
-    return request;
-  }
+  if (headersDeleted && untrustedHeaders) {
+    const listedHeaders = untrustedHeaders.slice(0, MAX_UNTRUSTED_PROXY_HEADERS_IN_WARNING);
+    const remainingCount = untrustedHeaders.length - listedHeaders.length;
 
-  // Warn only once, as any client can send these headers and a proxy adds them to every request.
-  if (!untrustedProxyHeadersWarned) {
-    untrustedProxyHeadersWarned = true;
     // eslint-disable-next-line no-console
     console.warn(
-      `Received proxy headers that "trustProxyHeaders" was not set up to allow: "${untrustedHeaders.join('", "')}".\n` +
-        'Untrusted proxy headers are removed from every request, and this warning is not shown again.\n' +
+      `Received proxy headers that "trustProxyHeaders" was not set up to allow: "${listedHeaders.join('", "')}"` +
+        (remainingCount > 0 ? ` and ${remainingCount} more` : '') +
+        '.\nUntrusted proxy headers are removed from every request, and this warning is not shown again.\n' +
         `For more information, see https://angular.dev/best-practices/security#configuring-trusted-proxy-headers`,
     );
   }
 
-  return new Request(request, {
-    headers,
-  });
+  return headersDeleted
+    ? new Request(request, {
+        headers,
+      })
+    : request;
 }
 
 /**

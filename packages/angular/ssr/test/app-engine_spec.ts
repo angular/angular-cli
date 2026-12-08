@@ -231,6 +231,27 @@ describe('AngularAppEngine', () => {
         expect(response?.headers.get('Location')).toBe('/it');
       });
 
+      it('should warn only once about untrusted proxy headers while still ignoring them', async () => {
+        const consoleWarnSpy = spyOn(console, 'warn');
+        const strictEngine = new AngularAppEngine({ trustProxyHeaders: false });
+        const createRequest = () =>
+          new Request('https://example.com', {
+            headers: {
+              'Accept-Language': 'it',
+              'X-Forwarded-Prefix': '/app',
+            },
+          });
+
+        const firstResponse = await strictEngine.handle(createRequest());
+        const secondResponse = await strictEngine.handle(createRequest());
+
+        expect(firstResponse?.headers.get('Location')).toBe('/it');
+        expect(secondResponse?.headers.get('Location')).toBe('/it');
+        expect(consoleWarnSpy).toHaveBeenCalledOnceWith(
+          jasmine.stringContaining('"x-forwarded-prefix"'),
+        );
+      });
+
       it('should return null for requests to file-like resources in a locale', async () => {
         const request = new Request('https://example.com/it/logo.png');
         const response = await appEngine.handle(request);
