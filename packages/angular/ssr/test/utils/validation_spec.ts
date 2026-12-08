@@ -73,7 +73,17 @@ describe('Validation Utils', () => {
       expect(() => validateUrl(new URL('http://evil.com'), allowedHosts)).not.toThrow();
     });
 
-    it('should throw for non-HTTP(S) schemes, credentials, and disallowed hostname delimiters', () => {
+    it('should pass for https URLs with allowed hostnames including IDNs and IPv6', () => {
+      expect(() => validateUrl(new URL('https://example.com/page'), allowedHosts)).not.toThrow();
+      expect(() =>
+        validateUrl(new URL('https://münchen.test/page'), new Set(['xn--mnchen-3ya.test'])),
+      ).not.toThrow();
+      expect(() =>
+        validateUrl(new URL('http://[::1]:4200/page'), new Set(['[::1]'])),
+      ).not.toThrow();
+    });
+
+    it('should throw for non-HTTP(S) schemes, credentials, and disallowed hostname characters', () => {
       for (const { url, error } of [
         { url: 'ftp://example.com/page', error: 'URL with protocol "ftp:" is not allowed.' },
         {
@@ -95,6 +105,10 @@ describe('Validation Utils', () => {
           url: 'http://sub.google.com\uff0c.google.com/',
           error:
             'URL with hostname "sub.google.com,.google.com" contains characters that are not allowed.',
+        },
+        {
+          url: 'http://a!b.google.com/',
+          error: 'URL with hostname "a!b.google.com" contains characters that are not allowed.',
         },
       ]) {
         expect(() => validateUrl(new URL(url), new Set(['*'])))
@@ -260,19 +274,21 @@ describe('Validation Utils', () => {
       );
     });
 
-    it('should reject commas and disallowed delimiters in Host without comma-splitting', () => {
-      const wildcardSubdomain = new Set(['*.good.com']);
+    it('should reject commas and disallowed characters in Host without comma-splitting', () => {
+      const wildcardSubdomain = new Set(['*.good.test']);
       for (const host of [
-        'sub.good.com,.good.com/injected#',
-        'sub.good.com,.good.com',
-        'sub.good.com%2c.good.com',
-        'good.com/',
-        'good.com?',
-        'good.com#',
-        '@good.com',
-        'good.com\\bad',
+        'sub.good.test,.good.test/injected#',
+        'sub.good.test,.good.test',
+        'sub.good.test%2c.good.test',
+        'good.test/',
+        'good.test?',
+        'good.test#',
+        'good.test:',
+        '@good.test',
+        'good.test\\bad',
+        'a!b.good.test',
       ]) {
-        const req = new Request('https://sub.good.com/page', { headers: { 'host': host } });
+        const req = new Request('https://sub.good.test/page', { headers: { 'host': host } });
         expect(() => validateRequest(req, wildcardSubdomain, false))
           .withContext(`Host: "${host}"`)
           .toThrowError(
