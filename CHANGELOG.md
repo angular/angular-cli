@@ -1,3 +1,44 @@
+<a name="22.3.1"></a>
+
+# 22.3.1 (2026-12-09)
+
+### @angular/cli
+
+| Commit                                                                                               | Type | Description                                               |
+| ---------------------------------------------------------------------------------------------------- | ---- | --------------------------------------------------------- |
+| [12b47f16bb](https://github.com/angular/angular-cli/commit/12b47f16bb32ce6b02d4ac91db1a159c2c08bfaa) | fix  | respect pnpm minimumReleaseAgeExclude in ng update        |
+| [639eb1c6ee](https://github.com/angular/angular-cli/commit/639eb1c6eea539a4f9269e6ca9710ba61f00a39d) | fix  | validate path options against MCP roots in host execution |
+
+### @schematics/angular
+
+| Commit                                                                                               | Type | Description                                                       |
+| ---------------------------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------- |
+| [a9d4d14bbf](https://github.com/angular/angular-cli/commit/a9d4d14bbf6b30536abfc6d8859ef4cd013e14fc) | fix  | skip NgModules without bootstrap when resolving the app component |
+
+### @angular/build
+
+| Commit                                                                                               | Type | Description                                                                                                       |
+| ---------------------------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------------------------------------------------- |
+| [7f432a5fcc](https://github.com/angular/angular-cli/commit/7f432a5fcc2208b572fd778b03b2cf73784cc6df) | fix  | clear stale component updates on dev-server page reload                                                           |
+| [c272b38f18](https://github.com/angular/angular-cli/commit/c272b38f183f6435cf8cd173e687e0c4ffaba62e) | fix  | flush pending JIT NgModule scopes in Vitest beforeAll                                                             |
+| [19206e00e8](https://github.com/angular/angular-cli/commit/19206e00e8e5a72e9096d3026c31f13504febbe1) | fix  | keep AOT rebuilds incremental when type checking is disabled                                                      |
+| [42e6408457](https://github.com/angular/angular-cli/commit/42e64084577ae0f3fb3f92b364b2ddbf44d58a65) | fix  | preserve client abort signal in Vite SSR middleware ([#34781](https://github.com/angular/angular-cli/pull/34781)) |
+| [7f2d35e221](https://github.com/angular/angular-cli/commit/7f2d35e2218d15eb9f857a588489a615c0d1d269) | fix  | refresh template diagnostics on Windows after an external template changes                                        |
+
+### @angular/ssr
+
+| Commit                                                                                               | Type | Description                                                                                                                  |
+| ---------------------------------------------------------------------------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------- |
+| [2d18edd35f](https://github.com/angular/angular-cli/commit/2d18edd35f2903f787fb922a03feaea57a2263d9) | fix  | guard aborted requests across rendering and serialization                                                                    |
+| [f82f82ec90](https://github.com/angular/angular-cli/commit/f82f82ec908a832011bf65e1f2eb4547924d42f7) | fix  | harden platform destruction and response cleanup guards ([#34781](https://github.com/angular/angular-cli/pull/34781))        |
+| [a469f55ec6](https://github.com/angular/angular-cli/commit/a469f55ec64e07f900f80502a0ea97d473e22374) | fix  | harden proxy and host header parsing and validation                                                                          |
+| [5d3baa165a](https://github.com/angular/angular-cli/commit/5d3baa165a4dc85a73ef474258a31a4752420477) | fix  | log errors thrown while destroying the platform                                                                              |
+| [7a07ded735](https://github.com/angular/angular-cli/commit/7a07ded735278eaed905ff24cd48453a2177fd5d) | fix  | warn once about untrusted proxy headers                                                                                      |
+| [1b328479c6](https://github.com/angular/angular-cli/commit/1b328479c602969b34bb417dea53453b11169ccb) | fix  | wrap non-Error values thrown while rendering ([#34802](https://github.com/angular/angular-cli/pull/34802))                   |
+| [d5634634cf](https://github.com/angular/angular-cli/commit/d5634634cf52fa876d8a081fee9cd0a19bc07f27) | fix  | wrap non-Error values thrown while rendering in `CommonEngine` ([#34802](https://github.com/angular/angular-cli/pull/34802)) |
+
+<!-- CHANGELOG SPLIT MARKER -->
+
 <a name="22.3.0"></a>
 
 # 22.3.0 (2026-11-18)
