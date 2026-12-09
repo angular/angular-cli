@@ -1,3 +1,25 @@
+<a name="22.4.0-next.0"></a>
+
+# 22.4.0-next.0 (2026-12-09)
+
+### @angular/cli
+
+| Commit                                                                                               | Type | Description                                       |
+| ---------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------- |
+| [0b17e0ba6f](https://github.com/angular/angular-cli/commit/0b17e0ba6fd36e855978523f9d97cc81e3ff175a) | feat | forward arguments after -- to supporting builders |
+| [b347fbd0e0](https://github.com/angular/angular-cli/commit/b347fbd0e03c50fd4cb6f4f6d74b862465428cbd) | fix  | preserve all arguments following --               |
+
+### @angular/build
+
+| Commit                                                                                               | Type | Description                                                                                                        |
+| ---------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------ |
+| [6dfd8838c4](https://github.com/angular/angular-cli/commit/6dfd8838c4e1caa920edc119c1580d711c3547cd) | feat | add runnerArgs option to unit-test builder                                                                         |
+| [ed43e36d31](https://github.com/angular/angular-cli/commit/ed43e36d31612e4e3536c43e997eb8a40dccde8f) | fix  | apply build conditions to dev server prebundling ([#34854](https://github.com/angular/angular-cli/pull/34854))     |
+| [3c76311b3d](https://github.com/angular/angular-cli/commit/3c76311b3d23acf4b9a5622ec4ea02eb50b73e13) | fix  | apply build conditions to the Karma unit-test runner ([#34854](https://github.com/angular/angular-cli/pull/34854)) |
+| [d5933291e5](https://github.com/angular/angular-cli/commit/d5933291e502d8bff465b36c100949a1a96e1477) | fix  | apply build conditions to the Vitest runner ([#34854](https://github.com/angular/angular-cli/pull/34854))          |
+
+<!-- CHANGELOG SPLIT MARKER -->
+
 <a name="22.3.1"></a>
 
 # 22.3.1 (2026-12-09)
