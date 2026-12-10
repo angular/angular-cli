@@ -30,7 +30,7 @@ const TOML_MCP_SERVERS_PROP = '[mcp_servers.angular-cli]';
 export function addJsonMcpConfig(
   { tree, fileInfo }: FileConfigurationHandlerOptions,
   mcpServersProperty: string,
-  { overwriteExisting = true } = {},
+  { overwriteExisting = true }: { overwriteExisting?: boolean } = {},
 ): Rule {
   const { name, directory } = fileInfo;
 
