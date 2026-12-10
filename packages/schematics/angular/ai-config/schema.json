@@ -27,6 +27,10 @@
             "label": "Cursor        [ `AGENTS.md` + Angular MCP server config ]"
           },
           {
+            "value": "antigravity-cli",
+            "label": "Antigravity CLI [ `AGENTS.md` + Angular MCP server config ]"
+          },
+          {
             "value": "gemini-cli",
             "label": "Gemini CLI    [ `GEMINI.md` + Angular MCP server config ]"
           },
@@ -43,7 +47,15 @@
       "description": "Specifies which AI tools to generate configuration files (AGENTS.md, CLAUDE.md, MCP server config) for.",
       "items": {
         "type": "string",
-        "enum": ["none", "claude-code", "cursor", "gemini-cli", "open-ai-codex", "vscode"]
+        "enum": [
+          "none",
+          "claude-code",
+          "cursor",
+          "antigravity-cli",
+          "gemini-cli",
+          "open-ai-codex",
+          "vscode"
+        ]
       }
     }
   }

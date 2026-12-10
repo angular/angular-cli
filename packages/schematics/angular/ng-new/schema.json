@@ -156,7 +156,15 @@
       "description": "Specifies which AI tools to generate configuration files for. These files are used to improve the outputs of AI tools by following the best practices.",
       "items": {
         "type": "string",
-        "enum": ["none", "claude-code", "cursor", "gemini-cli", "open-ai-codex", "vscode"]
+        "enum": [
+          "none",
+          "claude-code",
+          "cursor",
+          "antigravity-cli",
+          "gemini-cli",
+          "open-ai-codex",
+          "vscode"
+        ]
       }
     },
     "fileNameStyleGuide": {
