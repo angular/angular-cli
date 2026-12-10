@@ -220,9 +220,10 @@ export async function prerenderPages(
     );
 
     if (output[outPath]) {
+      const { redirectTo } = output[outPath];
       prerenderedRoutes[metadata.route] = {
         headers: metadata.headers,
-        redirectTo: output[outPath].redirectTo,
+        ...(redirectTo !== undefined && { redirectTo }),
       };
     }
   }
@@ -344,7 +345,7 @@ async function renderPages(
               output[routeInfo.outPath] = {
                 content: result.content,
                 appShellRoute: routeInfo.isAppShell,
-                redirectTo: result.redirectTo,
+                ...(result.redirectTo !== undefined && { redirectTo: result.redirectTo }),
               };
             }
           }
