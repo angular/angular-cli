@@ -54,6 +54,31 @@ describeLibraryBuilder(executeLibraryBuilder, LIBRARY_BUILDER_INFO, (harness) =>
       );
     });
 
+    it('should bundle modules imported with tsconfig path mappings', async () => {
+      await harness.modifyFile('projects/lib/tsconfig.lib.json', (content) => {
+        const tsconfig = JSON.parse(content);
+        tsconfig.compilerOptions.paths = {
+          'src/*': ['./src/*'],
+        };
+
+        return JSON.stringify(tsconfig, null, 2);
+      });
+      await harness.modifyFile('projects/lib/src/public-api.ts', (content) =>
+        content.replace(`'./lib/lib.component'`, `'src/lib/lib.component'`),
+      );
+
+      harness.useTarget('build', {
+        ...BASE_OPTIONS,
+      });
+
+      const { result } = await harness.executeOnce();
+      expect(result?.success).toBeTrue();
+
+      const fesmContent = harness.readFile('dist/lib/fesm2022/lib.mjs');
+      expect(fesmContent).toContain('LibComponent');
+      expect(fesmContent).not.toMatch(/from\s+["']src\/lib\/lib\.component["']/);
+    });
+
     it('should log Rolldown bundler warnings', async () => {
       await harness.writeFile(
         'projects/lib/src/public-api.ts',

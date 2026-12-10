@@ -6,6 +6,9 @@
  * found in the LICENSE file at https://angular.dev/license
  */
 
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { NormalizedEntryPoint, NormalizedLibraryOptions } from '../types';
 import { bundleEntryPoints } from './bundler';
 
@@ -99,6 +102,70 @@ export * from './nested///';`,
         jasmine.objectContaining({
           path: 'types/my-lib.d.ts',
           contents: jasmine.stringContaining('NESTED_VALUE'),
+        }),
+      );
+    });
+
+    it('should resolve bare specifiers using tsconfig path mappings', async () => {
+      const workspaceRoot = mkdtempSync(join(tmpdir(), 'ng-lib-bundler-paths-'));
+      const projectRoot = join(workspaceRoot, 'projects/my-lib');
+      const srcDir = join(projectRoot, 'src/lib');
+      mkdirSync(srcDir, { recursive: true });
+
+      writeFileSync(
+        join(projectRoot, 'tsconfig.lib.json'),
+        JSON.stringify({
+          compilerOptions: {
+            module: 'esnext',
+            moduleResolution: 'bundler',
+            paths: {
+              'src/*': ['./src/*'],
+            },
+          },
+        }),
+      );
+
+      const primary = createEntryPoint('.', 'my-lib', `${projectRoot}/src/public-api.ts`);
+      const options = createOptions([primary], {
+        workspaceRoot,
+        projectRoot,
+        outputPath: join(workspaceRoot, 'dist/my-lib'),
+        tsConfigPath: join(projectRoot, 'tsconfig.lib.json'),
+      });
+
+      const esmFiles = new Map<string, string>([
+        [`${projectRoot}/src/public-api.js`, `export * from 'src/lib/my-lib';`],
+        [`${projectRoot}/src/lib/my-lib.js`, `export const LIB_VALUE = 'from-path-alias';`],
+      ]);
+      const dtsFiles = new Map<string, string>([
+        [`${projectRoot}/src/public-api.d.ts`, `export * from 'src/lib/my-lib';`],
+        [`${projectRoot}/src/lib/my-lib.d.ts`, `export declare const LIB_VALUE: string;`],
+      ]);
+
+      const output = await bundleEntryPoints(
+        [{ entryPoint: primary, hasEsmChanges: true, hasDtsChanges: true }],
+        esmFiles,
+        dtsFiles,
+        options,
+      );
+
+      expect(output.warnings).toEqual([]);
+      expect(output.filesToEmit).toContain(
+        jasmine.objectContaining({
+          path: 'fesm2022/my-lib.mjs',
+          contents: jasmine.stringContaining('from-path-alias'),
+        }),
+      );
+      expect(output.filesToEmit).not.toContain(
+        jasmine.objectContaining({
+          path: 'fesm2022/my-lib.mjs',
+          contents: jasmine.stringContaining(`from "src/lib/my-lib"`),
+        }),
+      );
+      expect(output.filesToEmit).toContain(
+        jasmine.objectContaining({
+          path: 'types/my-lib.d.ts',
+          contents: jasmine.stringContaining('LIB_VALUE'),
         }),
       );
     });

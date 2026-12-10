@@ -8,6 +8,7 @@
 
 import assert from 'node:assert';
 import path from 'node:path';
+import ts from 'typescript';
 import type { OutputChunk, Plugin, RolldownOutput, RolldownPluginOption } from 'rolldown';
 import { loadRolldown } from '../../../utils/load-rolldown';
 import { toPosixPath } from '../../../utils/path';
@@ -74,6 +75,161 @@ export interface BundleEntryPointInput {
 
 const ESM_EXTENSIONS = ['.js', '.mjs', '/index.js', '/index.mjs'] as const;
 const DTS_EXTENSIONS = ['.d.ts', '.d.mts', '/index.d.ts', '/index.d.mts'] as const;
+
+const compilerOptionsByTsConfigPath = new Map<string, ts.CompilerOptions>();
+
+type BareModuleResolver = (id: string, importer: string) => string | undefined;
+
+function getCompilerOptions(tsConfigPath: string): ts.CompilerOptions {
+  let compilerOptions = compilerOptionsByTsConfigPath.get(tsConfigPath);
+  if (compilerOptions) {
+    return compilerOptions;
+  }
+
+  const configDir = path.dirname(tsConfigPath);
+  const configFile = ts.readConfigFile(tsConfigPath, ts.sys.readFile);
+  if (configFile.error) {
+    throw new Error(
+      ts.formatDiagnostic(configFile.error, {
+        getCanonicalFileName: (fileName) => fileName,
+        getCurrentDirectory: () => configDir,
+        getNewLine: () => '\n',
+      }),
+    );
+  }
+
+  const parsed = ts.parseJsonConfigFileContent(
+    configFile.config,
+    ts.sys,
+    configDir,
+    undefined,
+    tsConfigPath,
+  );
+  compilerOptions = parsed.options;
+  compilerOptionsByTsConfigPath.set(tsConfigPath, compilerOptions);
+
+  return compilerOptions;
+}
+
+function probeMemoryModule(
+  normalizedResolved: string,
+  files: ReadonlyMap<string, string>,
+  extensions: readonly string[],
+  isDts: boolean,
+): string | undefined {
+  if (files.has(normalizedResolved)) {
+    return normalizedResolved;
+  }
+
+  const base = normalizedResolved.replace(/\.m?js$/, '').replace(/\.d\.ts$/, '').replace(/\.d\.mts$/, '');
+  if (isDts && normalizedResolved.endsWith('.mjs') && files.has(`${base}.d.mts`)) {
+    return `${base}.d.mts`;
+  }
+
+  for (const ext of extensions) {
+    const candidate = base + ext;
+    if (files.has(candidate)) {
+      return candidate;
+    }
+  }
+
+  return undefined;
+}
+
+function resolveMemoryModulePath(
+  resolvedFileName: string,
+  files: ReadonlyMap<string, string>,
+  extensions: readonly string[],
+  isDts: boolean,
+): string | undefined {
+  const normalizedResolved = toPosixPath(resolvedFileName).replace(/\/+$/, '');
+  const direct = probeMemoryModule(normalizedResolved, files, extensions, isDts);
+  if (direct) {
+    return direct;
+  }
+
+  const sourceToEmitted: [RegExp, string][] = isDts
+    ? [
+        [/\.ts$/, '.d.ts'],
+        [/\.mts$/, '.d.mts'],
+        [/\.tsx$/, '.d.ts'],
+        [/\.js$/, '.d.ts'],
+        [/\.mjs$/, '.d.mts'],
+      ]
+    : [
+        [/\.tsx?$/, '.js'],
+        [/\.mts$/, '.mjs'],
+        [/\.cts$/, '.js'],
+      ];
+
+  for (const [pattern, replacement] of sourceToEmitted) {
+    if (!pattern.test(normalizedResolved)) {
+      continue;
+    }
+
+    const emitted = normalizedResolved.replace(pattern, replacement);
+    const fromEmitted = probeMemoryModule(emitted, files, extensions, isDts);
+    if (fromEmitted) {
+      return fromEmitted;
+    }
+  }
+
+  return undefined;
+}
+
+function createBareModuleResolver(
+  files: ReadonlyMap<string, string>,
+  extensions: readonly string[],
+  isDts: boolean,
+  options: NormalizedLibraryOptions,
+): BareModuleResolver {
+  let resolver: BareModuleResolver | undefined;
+
+  return (id, importer) => {
+    resolver ??= (() => {
+      const compilerOptions = getCompilerOptions(options.tsConfigPath);
+      const moduleResolutionCache = ts.createModuleResolutionCache(
+        options.workspaceRoot,
+        (specifier) => specifier,
+        compilerOptions,
+      );
+
+      const resolutionHost: ts.ModuleResolutionHost = {
+        fileExists: (fileName) => {
+          const posixPath = toPosixPath(fileName);
+          if (files.has(posixPath)) {
+            return true;
+          }
+
+          return ts.sys.fileExists(fileName);
+        },
+        readFile: (fileName) => files.get(toPosixPath(fileName)) ?? ts.sys.readFile(fileName),
+      };
+
+      return (specifier, containingFile) => {
+        const { resolvedModule } = ts.resolveModuleName(
+          specifier,
+          toPosixPath(containingFile),
+          compilerOptions,
+          resolutionHost,
+          moduleResolutionCache,
+        );
+        if (!resolvedModule) {
+          return undefined;
+        }
+
+        return resolveMemoryModulePath(
+          resolvedModule.resolvedFileName,
+          files,
+          extensions,
+          isDts,
+        );
+      };
+    })();
+
+    return resolver(id, importer);
+  };
+}
 
 /**
  * Bundled module IDs, output files, and metadata for a single entry point bundle.
@@ -370,6 +526,7 @@ function createMemoryFileLoaderPlugin(
   files: ReadonlyMap<string, string>,
   extensions: readonly string[],
   includeMap: boolean,
+  resolveBareModule: BareModuleResolver,
 ): Plugin {
   const isDts = extensions === DTS_EXTENSIONS;
 
@@ -387,29 +544,15 @@ function createMemoryFileLoaderPlugin(
         }
 
         if (id[0] !== '.' && !path.isAbsolute(id)) {
-          return { id, external: true };
+          const bareResolved = resolveBareModule(id, importer);
+          return bareResolved ? { id: bareResolved, external: false } : { id, external: true };
         }
 
         const resolved = id[0] === '.' ? path.posix.join(path.posix.dirname(importer), id) : id;
         const normalizedResolved = resolved.replace(/\/+$/, '');
+        const memoryId = probeMemoryModule(normalizedResolved, files, extensions, isDts);
 
-        if (files.has(normalizedResolved)) {
-          return { id: normalizedResolved, external: false };
-        }
-
-        const base = normalizedResolved.replace(/\.m?js$/, '');
-        if (isDts && normalizedResolved.endsWith('.mjs') && files.has(`${base}.d.mts`)) {
-          return { id: `${base}.d.mts`, external: false };
-        }
-
-        for (const ext of extensions) {
-          const candidate = base + ext;
-          if (files.has(candidate)) {
-            return { id: candidate, external: false };
-          }
-        }
-
-        return undefined;
+        return memoryId ? { id: memoryId, external: false } : undefined;
       },
     },
     load(id) {
@@ -596,9 +739,11 @@ async function bundleAllEsm(
     };
   }
 
+  const resolveBareModule = createBareModuleResolver(esmFiles, ESM_EXTENSIONS, false, options);
+
   return executeMultiBundle(
     resolveEntryInputMap(entryPoints, false),
-    [createMemoryFileLoaderPlugin(esmFiles, ESM_EXTENSIONS, true)],
+    [createMemoryFileLoaderPlugin(esmFiles, ESM_EXTENSIONS, true, resolveBareModule)],
     'mjs',
     options,
   );
@@ -638,9 +783,14 @@ async function bundleAllDts(
     sideEffects: false,
   });
 
+  const resolveBareModule = createBareModuleResolver(dtsFiles, DTS_EXTENSIONS, true, options);
+
   return executeMultiBundle(
     resolveEntryInputMap(entryPoints, true),
-    [createMemoryFileLoaderPlugin(dtsFiles, DTS_EXTENSIONS, dtsSourcemap), fakeJsPlugin],
+    [
+      createMemoryFileLoaderPlugin(dtsFiles, DTS_EXTENSIONS, dtsSourcemap, resolveBareModule),
+      fakeJsPlugin,
+    ],
     'd.ts',
     options,
   );
