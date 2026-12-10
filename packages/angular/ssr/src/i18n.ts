@@ -166,7 +166,7 @@ export function getPreferredLocale(
 
     const [languagePrefix] = normalizedLocale.split('-', 1);
     for (const supportedLocale of normalizedSupportedLocales.keys()) {
-      if (supportedLocale.startsWith(languagePrefix)) {
+      if (supportedLocale.split('-', 1)[0] === languagePrefix) {
         bestMatch = normalizedSupportedLocales.get(supportedLocale);
         break; // No need to continue searching for this locale.
       }

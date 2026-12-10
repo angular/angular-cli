@@ -91,6 +91,14 @@ describe('getPreferredLocale', () => {
     expect(result).toBe('en-GB');
   });
 
+  it('should not match a different language that starts with the same letters', () => {
+    const header = 'fi;q=0.9,en;q=0.8';
+    const supportedLocales = ['de-DE', 'fil', 'en-US'];
+    const result = getPreferredLocale(header, supportedLocales);
+    // 'fi' (Finnish) must not match 'fil' (Filipino), so the next preference 'en' is used
+    expect(result).toBe('en-US');
+  });
+
   it('should return the first available locale when no exact match or prefix is found', () => {
     const header = 'it-IT;q=0.8';
     const supportedLocales = ['en-GB', 'fr-FR', 'de-DE'];
