@@ -1,3 +1,15 @@
+<a name="21.2.33"></a>
+
+# 21.2.33 (2026-12-10)
+
+### @angular/ssr
+
+| Commit                                                                                               | Type | Description                                         |
+| ---------------------------------------------------------------------------------------------------- | ---- | --------------------------------------------------- |
+| [f39f78462c](https://github.com/angular/angular-cli/commit/f39f78462cab531b377e24ab4f82d08174128423) | fix  | harden proxy and host header parsing and validation |
+
+<!-- CHANGELOG SPLIT MARKER -->
+
 <a name="21.2.32"></a>
 
 # 21.2.32 (2026-12-04)
