@@ -52,7 +52,10 @@ type AppShellOptions = NormalizedApplicationBuildOptions['appShellOptions'];
  *   '/shell/index.html': { content: '<html>...</html>', appShellRoute: true }
  * }
  */
-type PrerenderOutput = Record<string, { content: string; appShellRoute: boolean }>;
+type PrerenderOutput = Record<
+  string,
+  { content: string; appShellRoute: boolean; redirectTo?: string }
+>;
 
 export async function prerenderPages(
   workspaceRoot: string,
@@ -217,7 +220,10 @@ export async function prerenderPages(
     );
 
     if (output[outPath]) {
-      prerenderedRoutes[metadata.route] = { headers: metadata.headers };
+      prerenderedRoutes[metadata.route] = {
+        headers: metadata.headers,
+        redirectTo: output[outPath].redirectTo,
+      };
     }
   }
 
@@ -261,7 +267,11 @@ async function renderPages(
     const outPath = getRouteOutPath(route, baseHrefPathnameWithLeadingSlash, format);
 
     if (typeof redirectTo === 'string') {
-      output[outPath] = { content: generateRedirectStaticPage(redirectTo), appShellRoute: false };
+      output[outPath] = {
+        content: generateRedirectStaticPage(redirectTo),
+        appShellRoute: false,
+        redirectTo,
+      };
 
       continue;
     }
@@ -334,6 +344,7 @@ async function renderPages(
               output[routeInfo.outPath] = {
                 content: result.content,
                 appShellRoute: routeInfo.isAppShell,
+                redirectTo: result.redirectTo,
               };
             }
           }

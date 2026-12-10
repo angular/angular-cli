@@ -32,8 +32,8 @@ const routeFiles: Record<string, string> = {
     export class AppModule {}
   `,
   'src/app/app.routes.ts': `
-    import { Component } from '@angular/core';
-    import { Routes } from '@angular/router';
+    import { Component, inject } from '@angular/core';
+    import { Router, Routes } from '@angular/router';
 
     @Component({ selector: 'app-home', template: '<p>home works!</p>' })
     export class HomeComponent {}
@@ -49,6 +49,11 @@ const routeFiles: Record<string, string> = {
       { path: 'foo', component: FooComponent },
       { path: 'foo/bar', component: BarComponent },
       { path: 'old-foo', redirectTo: 'foo' },
+      {
+        path: 'guarded-foo',
+        component: FooComponent,
+        canActivate: [() => inject(Router).createUrlTree(['foo'])],
+      },
     ];
   `,
   'src/app/app.component.html': `<router-outlet></router-outlet>`,
@@ -90,10 +95,11 @@ describeBuilder(buildApplication, APPLICATION_BUILDER_INFO, (harness) => {
         .content.toContain('<meta http-equiv="refresh" content="0; url=/foo">');
       harness.expectFile('dist/browser/foo/index.html').toNotExist();
 
-      const content = harness.readFile('dist/prerendered-routes.json');
-      expect(Object.keys(JSON.parse(content).routes)).toEqual(
-        jasmine.arrayContaining(['/', '/foo', '/foo/bar']),
-      );
+      const { routes } = JSON.parse(harness.readFile('dist/prerendered-routes.json'));
+      expect(Object.keys(routes)).toEqual(jasmine.arrayContaining(['/', '/foo', '/foo/bar']));
+      expect(routes['/foo']).toEqual({});
+      expect(routes['/old-foo']).toEqual({ redirectTo: '/foo' });
+      expect(routes['/guarded-foo']).toEqual({ redirectTo: '/foo' });
     });
 
     it(`should warn when 'prerender' is an object without 'format' and 'outputMode' is specified`, async () => {
