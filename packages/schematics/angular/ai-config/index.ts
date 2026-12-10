@@ -38,6 +38,14 @@ const AI_TOOLS: { [key in Exclude<Tool, Tool.None>]: ContextFileInfo[] } = {
       directory: '.cursor',
     },
   ],
+  ['devin-desktop']: [
+    AGENTS_MD_CFG,
+    {
+      type: ContextFileType.McpConfig,
+      name: 'mcp_config.json',
+      directory: '.devin',
+    },
+  ],
   ['gemini-cli']: [
     {
       type: ContextFileType.BestPracticesMd,
@@ -94,6 +102,8 @@ export default function ({ tool }: ConfigOptions): Rule {
                 case Tool.Cursor:
                 case Tool.GeminiCli:
                   return addJsonMcpConfig(fileCfgOpts, 'mcpServers');
+                case Tool.DevinDesktop:
+                  return addJsonMcpConfig(fileCfgOpts, 'mcpServers', { overwriteExisting: false });
                 case Tool.OpenAiCodex:
                   return addTomlMcpConfig(fileCfgOpts);
                 case Tool.Vscode:
