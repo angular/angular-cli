@@ -24,7 +24,7 @@
           },
           {
             "value": "cursor",
-            "label": "Cursor        [ `AGENTS.md` + Angular MCP server config ]"
+            "label": "Grok Build (formerly Cursor) [ `AGENTS.md` + Angular MCP server config ]"
           },
           {
             "value": "gemini-cli",
