@@ -11,7 +11,7 @@
       "uniqueItems": true,
       "default": ["none"],
       "x-prompt": {
-        "message": "Which AI tools should Angular integrate with? https://angular.dev/ai/develop-with-ai",
+        "message": "Which AI tools should Angular integrate with? https://angular.dev/ai/develop-with-ai\nIndividual Gemini CLI users can migrate to Antigravity CLI:\nhttps://antigravity.google/docs/cli/gcli-migration/",
         "type": "list",
         "items": [
           {
@@ -28,7 +28,7 @@
           },
           {
             "value": "gemini-cli",
-            "label": "Gemini CLI    [ `GEMINI.md` + Angular MCP server config ]"
+            "label": "Gemini CLI (legacy) [ `GEMINI.md` + Angular MCP server config ]"
           },
           {
             "value": "open-ai-codex",
