@@ -12,6 +12,7 @@ import {
   VALID_PORT_REGEX,
   VALID_PROTO_REGEX,
   getFirstHeaderValue,
+  hasExplicitPort,
   isProxyHeaderAllowed,
   parseForwardedHeader,
 } from './headers';
@@ -69,8 +70,21 @@ export function validateRequest(
   disableHostCheck: boolean,
 ): void {
   const url = new URL(request.url);
-  validateHeaders(request, allowedHosts, disableHostCheck, url);
-  validateUrl(url, allowedHosts, disableHostCheck);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`URL with protocol "${url.protocol}" is not allowed.`);
+  }
+
+  const schemeDefaultPort = url.protocol === 'https:' ? '443' : '80';
+  const requestPort = disableHostCheck ? undefined : url.port || schemeDefaultPort;
+  const requestHostValidated = validateHeaders(
+    request,
+    allowedHosts,
+    disableHostCheck,
+    url,
+    requestPort,
+    schemeDefaultPort,
+  );
+  validateUrl(url, allowedHosts, disableHostCheck, requestPort, requestHostValidated);
 }
 
 /**
@@ -80,6 +94,8 @@ export function validateRequest(
  * @param url - The URL object to validate.
  * @param allowedHosts - A set of allowed hostnames.
  * @param disableHostCheck - Whether to skip the allowed-hosts allowlist check.
+ * @param port - The port to check, which defaults to the port of the URL or of its protocol.
+ * @param hostValidated - Whether the hostname and port of the URL were already validated.
  * @throws Error if the protocol is not HTTP(S), credentials or disallowed characters are present,
  * or the hostname or port is not allowed.
  */
@@ -87,6 +103,8 @@ export function validateUrl(
   url: URL,
   allowedHosts: ReadonlySet<string>,
   disableHostCheck = false,
+  port = url.port || (url.protocol === 'https:' ? '443' : '80'),
+  hostValidated = false,
 ): void {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new Error(`URL with protocol "${url.protocol}" is not allowed.`);
@@ -96,14 +114,16 @@ export function validateUrl(
     throw new Error('URL must not contain credentials.');
   }
 
-  validateHost(
-    url.hostname,
-    url.hostname,
-    getEffectivePort(url),
-    allowedHosts,
-    disableHostCheck,
-    `URL with hostname "${url.hostname}"`,
-  );
+  if (!hostValidated) {
+    validateHost(
+      url.hostname,
+      url.hostname,
+      port,
+      allowedHosts,
+      disableHostCheck,
+      `URL with hostname "${url.hostname}"`,
+    );
+  }
 }
 
 /**
@@ -190,7 +210,11 @@ function validateHost(
  * @param headerValue - The value of the header to validate.
  * @param allowedHosts - A set of allowed hostnames.
  * @param disableHostCheck - Whether to skip the allowed-hosts allowlist check (syntax is still validated).
- * @param requestUrl - The URL of the request, whose port is used if the value has none.
+ * @param requestUrl - The URL of the request.
+ * @param requestPort - The port of the request URL, used if the value has its hostname and no port.
+ * @param schemeDefaultPort - The default port of the request protocol, used for other values without a port.
+ * @param requestHostValidated - Whether the hostname and port of the request URL were already validated.
+ * @returns Whether the hostname and port of the request URL are validated.
  * @throws Error if the header value is invalid or the hostname or port is not allowed.
  */
 function verifyHostAllowed(
@@ -199,21 +223,65 @@ function verifyHostAllowed(
   allowedHosts: ReadonlySet<string>,
   disableHostCheck: boolean,
   requestUrl: URL,
-): void {
-  const url = `${requestUrl.protocol}//${headerValue}`;
-  if (!URL.canParse(url)) {
+  requestPort: string | undefined,
+  schemeDefaultPort: string,
+  requestHostValidated: boolean,
+): boolean {
+  if (headerValue === requestUrl.host || headerValue === requestUrl.hostname) {
+    if (!requestHostValidated) {
+      validateHost(
+        headerValue,
+        requestUrl.hostname,
+        requestPort,
+        allowedHosts,
+        disableHostCheck,
+        `Header "${headerName}" with value "${headerValue}"`,
+      );
+    }
+
+    return true;
+  }
+
+  const rawUrl = `http://${headerValue}`;
+  if (disableHostCheck) {
+    if (!URL.canParse(rawUrl)) {
+      throw new Error(`Header "${headerName}" contains an invalid value and cannot be parsed.`);
+    }
+
+    validateHost(
+      headerValue,
+      '',
+      undefined,
+      allowedHosts,
+      true,
+      `Header "${headerName}" with value "${headerValue}"`,
+    );
+
+    return requestHostValidated;
+  }
+
+  const parsed = URL.parse(rawUrl);
+  if (!parsed) {
     throw new Error(`Header "${headerName}" contains an invalid value and cannot be parsed.`);
   }
 
-  const { hostname, port } = new URL(url);
+  // `URL` omits the default port of `http:`, so an explicit `:80` (or `:080`) leaves `port` empty.
+  const port = hasExplicitPort(headerValue)
+    ? parsed.port || '80'
+    : parsed.hostname === requestUrl.hostname
+      ? requestPort
+      : schemeDefaultPort;
+
   validateHost(
     headerValue,
-    hostname,
-    port || getEffectivePort(requestUrl),
+    parsed.hostname,
+    port,
     allowedHosts,
-    disableHostCheck,
+    false,
     `Header "${headerName}" with value "${headerValue}"`,
   );
+
+  return requestHostValidated;
 }
 
 /**
@@ -223,6 +291,9 @@ function verifyHostAllowed(
  * @param allowedHosts - A set of allowed hostnames.
  * @param disableHostCheck - Whether to disable the host allowlist check.
  * @param requestUrl - The URL of the request.
+ * @param requestPort - The port of the request URL.
+ * @param schemeDefaultPort - The default port of the request protocol.
+ * @returns Whether a header validated the hostname and port of the request URL.
  * @throws Error if any of the validated headers contain invalid values.
  */
 function validateHeaders(
@@ -230,23 +301,38 @@ function validateHeaders(
   allowedHosts: ReadonlySet<string>,
   disableHostCheck: boolean,
   requestUrl: URL,
-): void {
+  requestPort: string | undefined,
+  schemeDefaultPort: string,
+): boolean {
   const headers = request.headers;
+  let requestHostValidated = false;
 
   // `Host` is a single-value header (RFC 9110 §7.2) and must not be comma-split.
   const hostHeader = headers.get('host')?.trim();
   if (hostHeader !== undefined) {
-    verifyHostAllowed('host', hostHeader, allowedHosts, disableHostCheck, requestUrl);
+    requestHostValidated = verifyHostAllowed(
+      'host',
+      hostHeader,
+      allowedHosts,
+      disableHostCheck,
+      requestUrl,
+      requestPort,
+      schemeDefaultPort,
+      requestHostValidated,
+    );
   }
 
   const xForwardedHost = getFirstHeaderValue(headers.get('x-forwarded-host'));
   if (xForwardedHost !== undefined) {
-    verifyHostAllowed(
+    requestHostValidated = verifyHostAllowed(
       'x-forwarded-host',
       xForwardedHost,
       allowedHosts,
       disableHostCheck,
       requestUrl,
+      requestPort,
+      schemeDefaultPort,
+      requestHostValidated,
     );
   }
 
@@ -254,12 +340,15 @@ function validateHeaders(
   if (forwarded) {
     const forwardedParams = parseForwardedHeader(forwarded);
     if (forwardedParams.host !== undefined) {
-      verifyHostAllowed(
+      requestHostValidated = verifyHostAllowed(
         'Forwarded "host"',
         forwardedParams.host,
         allowedHosts,
         disableHostCheck,
         requestUrl,
+        requestPort,
+        schemeDefaultPort,
+        requestHostValidated,
       );
     }
     if (forwardedParams.proto !== undefined && !VALID_PROTO_REGEX.test(forwardedParams.proto)) {
@@ -284,24 +373,6 @@ function validateHeaders(
         'only alphanumeric characters, hyphens, and underscores, separated by single slashes.',
     );
   }
-}
 
-/**
- * Gets the port of a URL, falling back to the default port of its protocol, which `URL` omits.
- *
- * @param url - The URL to get the port from.
- * @returns The port, or `undefined` if there is none and the protocol is not `http:` or `https:`.
- */
-function getEffectivePort({ port, protocol }: URL): string | undefined {
-  let effectivePort: string | undefined;
-
-  if (port) {
-    effectivePort = port;
-  } else if (protocol === 'https:') {
-    effectivePort = '443';
-  } else if (protocol === 'http:') {
-    effectivePort = '80';
-  }
-
-  return effectivePort;
+  return requestHostValidated;
 }
