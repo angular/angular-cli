@@ -64,6 +64,16 @@ export function getFirstHeaderValue(
 }
 
 /**
+ * Checks whether a host value, such as `example.com:8080` or `[::1]:4200`, includes a port.
+ *
+ * @param host - The host value to check.
+ * @returns `true` if the host includes a port, `false` otherwise.
+ */
+export function hasExplicitPort(host: string): boolean {
+  return host.startsWith('[') ? host.includes(']:') : host.includes(':');
+}
+
+/**
  * Checks if a specific proxy header is allowed.
  *
  * @param headerName - The name of the proxy header to check.

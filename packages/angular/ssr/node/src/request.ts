@@ -13,6 +13,7 @@ import {
   VALID_PORT_REGEX,
   VALID_PROTO_REGEX,
   getFirstHeaderValue,
+  hasExplicitPort,
   isProxyHeaderAllowed,
   normalizeTrustProxyHeaders,
   parseForwardedHeader,
@@ -160,8 +161,7 @@ export function createRequestUrl(
   }
 
   let hostnameWithPort = hostname;
-  const hasPort = hostname.startsWith('[') ? hostname.includes(']:') : hostname.includes(':');
-  if (!hasPort) {
+  if (!hasExplicitPort(hostname)) {
     const port = getAllowedProxyHeaderValue(headers, 'x-forwarded-port', trustProxyHeaders);
     if (port) {
       if (!VALID_PORT_REGEX.test(port)) {

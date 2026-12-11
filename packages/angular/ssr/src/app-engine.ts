@@ -26,6 +26,10 @@ import {
 export interface AngularAppEngineOptions {
   /**
    * A set of allowed hostnames for the server application.
+   *
+   * @remarks
+   * Entries may include an optional port (for example, `example.com:443`, `*.example.com:8443`,
+   * `[::1]:4200`, `localhost:*`, or `*:8443`). Omitting the port allows any port for that host.
    */
   allowedHosts?: readonly string[];
 
@@ -132,13 +136,17 @@ export class AngularAppEngine {
   private getAllowedHosts(options: AngularAppEngineOptions | undefined): ReadonlySet<string> {
     const allowedHosts = new Set([...(options?.allowedHosts ?? []), ...this.manifest.allowedHosts]);
 
-    if (allowedHosts.has('*')) {
-      // eslint-disable-next-line no-console
-      console.warn(
-        'Allowing all hosts via "*" is a security risk. This configuration should only be used when ' +
-          'validation for "Host" and "X-Forwarded-Host" headers is performed in another layer, such as a load balancer or reverse proxy. ' +
-          'For more information see: https://angular.dev/best-practices/security#preventing-server-side-request-forgery-ssrf',
-      );
+    for (const host of allowedHosts) {
+      if (host === '*' || host.startsWith('*:')) {
+        // eslint-disable-next-line no-console
+        console.warn(
+          'Allowing all hosts via "*" is a security risk. This configuration should only be used when ' +
+            'validation for "Host" and "X-Forwarded-Host" headers is performed in another layer, ' +
+            'such as a load balancer or reverse proxy. ' +
+            'For more information see: https://angular.dev/best-practices/security#preventing-server-side-request-forgery-ssrf',
+        );
+        break;
+      }
     }
 
     return allowedHosts;
