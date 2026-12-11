@@ -23,6 +23,11 @@ import {
 const VALID_PREFIX_REGEX = /^\/([a-z0-9_-]+\/)*[a-z0-9_-]*$/i;
 
 /**
+ * Regular expression to detect a backslash before the query string or fragment of a URL.
+ */
+const BACKSLASH_BEFORE_QUERY_REGEX = /^[^?#]*\\/;
+
+/**
  * The maximum number of untrusted proxy header names listed in the warning.
  */
 const MAX_UNTRUSTED_PROXY_HEADERS_IN_WARNING = 10;
@@ -102,6 +107,19 @@ export function validateUrl(
     disableHostCheck,
     `URL with hostname "${url.hostname}"`,
   );
+}
+
+/**
+ * Checks whether a request path or URL contains a backslash before its query string or fragment.
+ *
+ * The URL parser treats such a backslash as a `/` in `http:` and `https:` URLs, so `/public\..\admin`
+ * is resolved to `/admin`, while a reverse proxy may match the raw path. Browsers never send one.
+ *
+ * @param url - The request path or URL to check.
+ * @returns `true` if a backslash appears before the first `?` or `#`, otherwise `false`.
+ */
+export function hasBackslashBeforeQuery(url: string): boolean {
+  return BACKSLASH_BEFORE_QUERY_REGEX.test(url);
 }
 
 /**

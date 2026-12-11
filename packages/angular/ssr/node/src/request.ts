@@ -17,6 +17,7 @@ import {
   normalizeTrustProxyHeaders,
   parseForwardedHeader,
 } from '../../src/utils/headers';
+import { hasBackslashBeforeQuery } from '../../src/utils/validation';
 
 /**
  * A set containing all the pseudo-headers defined in the HTTP/2 specification.
@@ -177,7 +178,7 @@ export function createRequestUrl(
   }
 
   const requestPath = originalUrl ?? url;
-  if (requestPath && !requestPath.startsWith('/')) {
+  if (requestPath && (!requestPath.startsWith('/') || hasBackslashBeforeQuery(requestPath))) {
     throw new Error('Invalid request URL path.');
   }
 

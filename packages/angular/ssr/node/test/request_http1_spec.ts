@@ -266,5 +266,21 @@ describe('createWebRequestFromNodeRequest (HTTP/1.1)', () => {
           .toThrowError();
       }
     });
+
+    it('should reject a backslash in the request path', async () => {
+      const nodeRequest = await extractNodeRequest(() => {
+        request({
+          host: 'localhost',
+          port,
+          path: '/public\\..\\admin',
+          method: 'GET',
+        }).end();
+      });
+
+      expect(nodeRequest.url).toBe('/public\\..\\admin');
+      expect(() => createWebRequestFromNodeRequest(nodeRequest)).toThrowError(
+        'Invalid request URL path.',
+      );
+    });
   });
 });
