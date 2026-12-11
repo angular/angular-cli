@@ -75,6 +75,11 @@ describeLibraryBuilder(executeLibraryBuilder, LIBRARY_BUILDER_INFO, (harness) =>
       harness.expectFile('dist/lib/fesm2022/lib-feature-b.mjs').toExist();
       harness.expectFile('dist/lib/fesm2022/lib-sub-module.mjs').toExist();
 
+      // Intra-library secondary entry point imports must remain external APF specifiers
+      expect(harness.readFile('dist/lib/fesm2022/lib-feature-a.mjs')).toMatch(
+        /from\s+['"]lib\/shared['"]/,
+      );
+
       // Check all DTS declarations exist
       harness.expectFile('dist/lib/types/lib.d.ts').toExist();
       harness.expectFile('dist/lib/types/lib-shared.d.ts').toExist();

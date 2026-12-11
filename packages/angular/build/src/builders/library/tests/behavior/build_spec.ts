@@ -328,5 +328,65 @@ describeLibraryBuilder(executeLibraryBuilder, LIBRARY_BUILDER_INFO, (harness) =>
         }),
       );
     });
+
+    it('should fail with a clear error when internal imports use tsconfig path aliases', async () => {
+      await harness.modifyFile('projects/lib/tsconfig.lib.json', (content) => {
+        const tsconfig = JSON.parse(content);
+        tsconfig.compilerOptions.paths = {
+          'src/*': ['./src/*'],
+        };
+
+        return JSON.stringify(tsconfig, null, 2);
+      });
+      await harness.modifyFile('projects/lib/src/public-api.ts', (content) =>
+        content.replace("'./lib/lib.component'", "'src/lib/lib.component'"),
+      );
+
+      harness.useTarget('build', {
+        ...BASE_OPTIONS,
+      });
+
+      const { result, logs } = await harness.executeOnce({ outputLogsOnFailure: false });
+      expect(result?.success).toBeFalse();
+      expect(logs).toContain(
+        jasmine.objectContaining({
+          level: 'error',
+          message: jasmine.stringContaining(
+            "Non-relative import 'src/lib/lib.component' resolves to internal library file 'src/lib/lib.component.ts'.",
+          ),
+        }),
+      );
+      harness.expectFile('dist/lib/fesm2022/lib.mjs').toNotExist();
+    });
+
+    it('should fail with a clear error when internal imports use package.json subpath imports', async () => {
+      await harness.modifyFile('projects/lib/package.json', (content) => {
+        const pkg = JSON.parse(content);
+        pkg.imports = {
+          '#src/*': './src/*.ts',
+        };
+
+        return JSON.stringify(pkg, null, 2);
+      });
+      await harness.modifyFile('projects/lib/src/public-api.ts', (content) =>
+        content.replace("'./lib/lib.component'", "'#src/lib/lib.component'"),
+      );
+
+      harness.useTarget('build', {
+        ...BASE_OPTIONS,
+      });
+
+      const { result, logs } = await harness.executeOnce({ outputLogsOnFailure: false });
+      expect(result?.success).toBeFalse();
+      expect(logs).toContain(
+        jasmine.objectContaining({
+          level: 'error',
+          message: jasmine.stringContaining(
+            "Non-relative import '#src/lib/lib.component' resolves to internal library file 'src/lib/lib.component.ts'.",
+          ),
+        }),
+      );
+      harness.expectFile('dist/lib/fesm2022/lib.mjs').toNotExist();
+    });
   });
 });
