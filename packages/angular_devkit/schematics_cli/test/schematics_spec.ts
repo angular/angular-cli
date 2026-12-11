@@ -6,6 +6,9 @@
  * found in the LICENSE file at https://angular.dev/license
  */
 
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { stripVTControlCharacters } from 'node:util';
 import { main } from '../bin/schematics';
@@ -92,5 +95,79 @@ describe('schematics-cli binary', () => {
     const output = stripVTControlCharacters(stderr.read()?.toString() || '');
     expect(output).toMatch(/Error: name option is required/);
     expect(res).toEqual(1);
+  });
+
+  describe('option types', () => {
+    let collectionPath: string;
+
+    beforeEach(() => {
+      collectionPath = mkdtempSync(join(tmpdir(), 'schematics-cli-'));
+      mkdirSync(join(collectionPath, 'echo'));
+      writeFileSync(
+        join(collectionPath, 'collection.json'),
+        JSON.stringify({
+          schematics: {
+            echo: { description: 'echo', factory: './echo/index', schema: './echo/schema.json' },
+          },
+        }),
+      );
+      writeFileSync(
+        join(collectionPath, 'echo', 'schema.json'),
+        JSON.stringify({
+          type: 'object',
+          properties: {
+            text: { type: 'string' },
+            list: { type: 'array', items: { type: 'string' } },
+            count: { type: 'number' },
+            flag: { type: 'boolean' },
+            'kebab-text': { type: 'string' },
+          },
+        }),
+      );
+      writeFileSync(
+        join(collectionPath, 'echo', 'index.js'),
+        `exports.default = (options) => (tree, context) => {
+          context.logger.info('received ' + JSON.stringify(options));
+        };`,
+      );
+    });
+
+    afterEach(() => {
+      rmSync(collectionPath, { recursive: true, force: true });
+    });
+
+    async function run(...options: string[]): Promise<unknown> {
+      const args = [`${join(collectionPath, 'collection.json')}:echo`, ...options];
+      expect(await main({ args, stdout, stderr })).toEqual(0);
+      const output = stripVTControlCharacters(stdout.read()?.toString() || '');
+
+      return JSON.parse(output.match(/received (.*)/)?.[1] ?? 'null');
+    }
+
+    for (const value of ['1234', '007', '1.50', '0x1F', '1e3', '', 'true', 'false']) {
+      it(`keeps '${value}' as typed for a string option`, async () => {
+        expect(await run(`--text=${value}`)).toEqual(jasmine.objectContaining({ text: value }));
+      });
+    }
+
+    it('keeps a value that is passed separately as typed', async () => {
+      expect(await run('--text', '007')).toEqual(jasmine.objectContaining({ text: '007' }));
+    });
+
+    it('keeps the value of an option declared in kebab-case as typed', async () => {
+      expect(await run('--kebab-text=007')).toEqual(jasmine.objectContaining({ kebabText: '007' }));
+    });
+
+    it('keeps the values of an array of strings as typed', async () => {
+      expect(await run('--list=007', '--list=1.50')).toEqual(
+        jasmine.objectContaining({ list: ['007', '1.50'] }),
+      );
+    });
+
+    it('converts values of number and boolean options', async () => {
+      expect(await run('--count=42', '--flag=false')).toEqual(
+        jasmine.objectContaining({ count: 42, flag: false }),
+      );
+    });
   });
 });
