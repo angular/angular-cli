@@ -273,11 +273,12 @@ describe('UpdateResolver', () => {
     options: UpdateResolverOptions,
     minReleaseAge = 0,
     releaseAgeExclude: ReleaseAgeExcludeMatcher = () => false,
+    planLogger: logging.LoggerApi = logger,
   ) {
     return resolveUserUpdatePlan(
       options,
       createMockPackageManager(minReleaseAge, releaseAgeExclude),
-      logger,
+      planLogger,
     );
   }
 
@@ -625,6 +626,92 @@ describe('UpdateResolver', () => {
 
     expect(plan.packagesToUpdate.get('@angular-devkit-tests/update-release-age')).toBe('1.2.0');
     expect(getReleaseAgeExcludeSpy).not.toHaveBeenCalled();
+  });
+
+  it('warns when minimumReleaseAge holds back a requested version', async () => {
+    createMockWorkspace(
+      {
+        name: 'blah',
+        dependencies: {
+          '@angular-devkit-tests/update-release-age': '1.0.0',
+        },
+      },
+      {
+        '@angular-devkit-tests/update-release-age': { version: '1.0.0' },
+      },
+    );
+
+    const warnings: string[] = [];
+    const warnLogger = new logging.Logger('test');
+    warnLogger.subscribe((entry) => {
+      if (entry.level === 'warn') {
+        warnings.push(entry.message);
+      }
+    });
+
+    const latestPlan = await resolvePlan(
+      {
+        packages: ['@angular-devkit-tests/update-release-age'],
+        workspaceRoot: tempRoot,
+      },
+      3 * 24 * 60 * 60 * 1000,
+      undefined,
+      warnLogger,
+    );
+
+    expect(latestPlan.packagesToUpdate.get('@angular-devkit-tests/update-release-age')).toBe(
+      '1.1.0',
+    );
+
+    const exactPlan = await resolvePlan(
+      {
+        packages: ['@angular-devkit-tests/update-release-age@1.2.0'],
+        workspaceRoot: tempRoot,
+      },
+      3 * 24 * 60 * 60 * 1000,
+      undefined,
+      warnLogger,
+    );
+
+    expect(exactPlan.packagesToUpdate.size).toBe(0);
+    expect(warnings).toEqual([
+      jasmine.stringContaining(`'@angular-devkit-tests/update-release-age@1.2.0'`),
+      jasmine.stringContaining(`'@angular-devkit-tests/update-release-age@1.2.0'`),
+    ]);
+  });
+
+  it('does not warn when the requested version passes minimumReleaseAge', async () => {
+    createMockWorkspace(
+      {
+        name: 'blah',
+        dependencies: {
+          '@angular-devkit-tests/update-release-age': '1.0.0',
+        },
+      },
+      {
+        '@angular-devkit-tests/update-release-age': { version: '1.0.0' },
+      },
+    );
+
+    const warnings: string[] = [];
+    const warnLogger = new logging.Logger('test');
+    warnLogger.subscribe((entry) => {
+      if (entry.level === 'warn') {
+        warnings.push(entry.message);
+      }
+    });
+
+    await resolvePlan(
+      {
+        packages: ['@angular-devkit-tests/update-release-age@1.1.0'],
+        workspaceRoot: tempRoot,
+      },
+      3 * 24 * 60 * 60 * 1000,
+      undefined,
+      warnLogger,
+    );
+
+    expect(warnings).toEqual([]);
   });
 
   it('correctly keeps packageGroup version when updating alongside peer dependencies', async () => {
