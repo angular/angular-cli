@@ -287,10 +287,12 @@ describe('Validation Utils', () => {
       expect(hasBackslashBeforeQuery('/public\\..\\admin')).toBeTrue();
       expect(hasBackslashBeforeQuery('\\admin')).toBeTrue();
       expect(hasBackslashBeforeQuery('http://example.com\\admin?/public')).toBeTrue();
+      expect(hasBackslashBeforeQuery('/admin\\report?q=a\\b')).toBeTrue();
     });
 
     it('should return false for a backslash in the query string or fragment', () => {
       expect(hasBackslashBeforeQuery('/search?q=a\\b')).toBeFalse();
+      expect(hasBackslashBeforeQuery('/search?q=a\\b#top')).toBeFalse();
       expect(hasBackslashBeforeQuery('/page#a\\b')).toBeFalse();
       expect(hasBackslashBeforeQuery('/public/admin')).toBeFalse();
     });

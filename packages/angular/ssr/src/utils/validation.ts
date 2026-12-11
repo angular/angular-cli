@@ -23,11 +23,6 @@ import {
 const VALID_PREFIX_REGEX = /^\/([a-z0-9_-]+\/)*[a-z0-9_-]*$/i;
 
 /**
- * Regular expression to detect a backslash before the query string or fragment of a URL.
- */
-const BACKSLASH_BEFORE_QUERY_REGEX = /^[^?#]*\\/;
-
-/**
  * The maximum number of untrusted proxy header names listed in the warning.
  */
 const MAX_UNTRUSTED_PROXY_HEADERS_IN_WARNING = 10;
@@ -119,7 +114,17 @@ export function validateUrl(
  * @returns `true` if a backslash appears before the first `?` or `#`, otherwise `false`.
  */
 export function hasBackslashBeforeQuery(url: string): boolean {
-  return BACKSLASH_BEFORE_QUERY_REGEX.test(url);
+  const backslashIndex = url.indexOf('\\');
+  if (backslashIndex === -1) {
+    return false;
+  }
+
+  const queryIndex = url.indexOf('?');
+  const hashIndex = url.indexOf('#');
+  const suffixIndex =
+    queryIndex === -1 ? hashIndex : hashIndex === -1 ? queryIndex : Math.min(queryIndex, hashIndex);
+
+  return suffixIndex === -1 || backslashIndex < suffixIndex;
 }
 
 /**
