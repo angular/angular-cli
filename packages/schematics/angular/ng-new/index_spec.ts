@@ -105,7 +105,7 @@ describe('Ng New Schematic', () => {
   });
 
   it('should add AI config file when aiConfig is set', async () => {
-    const options = { ...defaultOptions, aiConfig: ['gemini-cli', 'claude-code'] };
+    const options = { ...defaultOptions, aiConfig: ['gemini-cli', 'claude-code', 'devin-desktop'] };
 
     const tree = await schematicRunner.runSchematic('ng-new', options);
     const files = tree.files;
@@ -113,6 +113,8 @@ describe('Ng New Schematic', () => {
     expect(files).toContain('/bar/.mcp.json');
     expect(files).toContain('/bar/.gemini/GEMINI.md');
     expect(files).toContain('/bar/.gemini/settings.json');
+    expect(files).toContain('/bar/AGENTS.md');
+    expect(files).toContain('/bar/.devin/mcp_config.json');
   });
 
   it('should create a tailwind project when style is tailwind', async () => {
