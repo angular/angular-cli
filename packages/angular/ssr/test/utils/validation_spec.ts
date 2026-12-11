@@ -275,6 +275,30 @@ describe('Validation Utils', () => {
           .toThrowError(error);
       }
     });
+
+    it('should pass for any port when the allowed host has no port', () => {
+      expect(() => validateUrl(new URL('http://example.com:8080'), allowedHosts)).not.toThrow();
+    });
+
+    it('should validate the port of the URL', () => {
+      const allowedHosts = new Set(['example.com:8080']);
+      expect(() => validateUrl(new URL('http://example.com:8080'), allowedHosts)).not.toThrow();
+      expect(() => validateUrl(new URL('http://example.com:4000'), allowedHosts)).toThrowError(
+        /URL with hostname "example.com" is not allowed/,
+      );
+    });
+
+    it('should use the default port of the protocol when the URL has no port', () => {
+      expect(() =>
+        validateUrl(new URL('https://example.com'), new Set(['example.com:443'])),
+      ).not.toThrow();
+      expect(() =>
+        validateUrl(new URL('http://example.com'), new Set(['example.com:80'])),
+      ).not.toThrow();
+      expect(() =>
+        validateUrl(new URL('http://example.com'), new Set(['example.com:443'])),
+      ).toThrowError(/URL with hostname "example.com" is not allowed/);
+    });
   });
 
   describe('validateRequest', () => {
@@ -586,6 +610,61 @@ describe('Validation Utils', () => {
           .withContext(`Forwarded: "${forwarded}"`)
           .not.toThrow();
       }
+    });
+
+    it('should pass when the host header carries an allowed port', () => {
+      const request = new Request('https://example.com:8443', {
+        headers: { 'host': 'example.com:8443' },
+      });
+
+      expect(() => validateRequest(request, new Set(['example.com:8443']), false)).not.toThrow();
+    });
+
+    it('should throw when the host header carries a port that is not allowed', () => {
+      for (const host of ['example.com:4000', 'example.com:80']) {
+        const request = new Request('https://example.com', { headers: { host } });
+
+        expect(() => validateRequest(request, new Set(['example.com:443']), false))
+          .withContext(`Host: "${host}"`)
+          .toThrowError(`Header "host" with value "${host}" is not allowed.`);
+      }
+    });
+
+    it('should use the port of the request URL when the host header has no port', () => {
+      const request = new Request('https://example.com:8443', {
+        headers: { 'host': 'example.com' },
+      });
+
+      expect(() => validateRequest(request, new Set(['example.com:8443']), false)).not.toThrow();
+      expect(() => validateRequest(request, new Set(['example.com:443']), false)).toThrowError(
+        'Header "host" with value "example.com" is not allowed.',
+      );
+    });
+
+    it('should validate the port of the x-forwarded-host header', () => {
+      const allowedHosts = new Set(['example.com:443']);
+      const allowedRequest = new Request('https://example.com', {
+        headers: { 'x-forwarded-host': 'example.com' },
+      });
+      const disallowedRequest = new Request('https://example.com', {
+        headers: { 'x-forwarded-host': 'example.com:4000' },
+      });
+
+      expect(() => validateRequest(allowedRequest, allowedHosts, false)).not.toThrow();
+      expect(() => validateRequest(disallowedRequest, allowedHosts, false)).toThrowError(
+        'Header "x-forwarded-host" with value "example.com:4000" is not allowed.',
+      );
+    });
+
+    it('should validate the port of the forwarded host parameter', () => {
+      const request = new Request('https://example.com', {
+        headers: { 'forwarded': 'host=example.com' },
+      });
+
+      expect(() => validateRequest(request, new Set(['example.com:443']), false)).not.toThrow();
+      expect(() => validateRequest(request, new Set(['example.com:80']), false)).toThrowError(
+        'Header "Forwarded "host"" with value "example.com" is not allowed.',
+      );
     });
   });
 

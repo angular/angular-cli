@@ -650,4 +650,29 @@ describe('AngularAppEngine', () => {
       expect(consoleErrorSpy).not.toHaveBeenCalled();
     });
   });
+
+  describe('Allowed hosts', () => {
+    beforeAll(() => {
+      setAngularAppEngineManifest({
+        allowedHosts: [],
+        entryPoints: {},
+        basePath: '/',
+        supportedLocales: { 'en-US': '' },
+      });
+    });
+
+    it('should warn when all hosts are allowed', () => {
+      const consoleWarnSpy = spyOn(console, 'warn');
+      for (const allowedHost of ['*', '*:*', '*:8443']) {
+        consoleWarnSpy.calls.reset();
+        new AngularAppEngine({ allowedHosts: [allowedHost] });
+
+        expect(consoleWarnSpy)
+          .withContext(allowedHost)
+          .toHaveBeenCalledWith(
+            jasmine.stringMatching('Allowing all hosts via "\\*" is a security risk.'),
+          );
+      }
+    });
+  });
 });

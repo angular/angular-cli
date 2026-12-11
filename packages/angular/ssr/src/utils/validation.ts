@@ -68,19 +68,20 @@ export function validateRequest(
   allowedHosts: ReadonlySet<string>,
   disableHostCheck: boolean,
 ): void {
-  validateHeaders(request, allowedHosts, disableHostCheck);
-  validateUrl(new URL(request.url), allowedHosts, disableHostCheck);
+  const url = new URL(request.url);
+  validateHeaders(request, allowedHosts, disableHostCheck, url);
+  validateUrl(url, allowedHosts, disableHostCheck);
 }
 
 /**
  * Validates that a given URL uses an HTTP(S) protocol, contains no credentials or disallowed
- * hostname characters, and has an allowed hostname.
+ * hostname characters, and has an allowed hostname and port.
  *
  * @param url - The URL object to validate.
  * @param allowedHosts - A set of allowed hostnames.
  * @param disableHostCheck - Whether to skip the allowed-hosts allowlist check.
  * @throws Error if the protocol is not HTTP(S), credentials or disallowed characters are present,
- * or the hostname is not in the allowlist.
+ * or the hostname or port is not allowed.
  */
 export function validateUrl(
   url: URL,
@@ -98,6 +99,7 @@ export function validateUrl(
   validateHost(
     url.hostname,
     url.hostname,
+    getEffectivePort(url),
     allowedHosts,
     disableHostCheck,
     `URL with hostname "${url.hostname}"`,
@@ -158,14 +160,16 @@ export function sanitizeRequestHeaders(
  *
  * @param rawHost - The raw host string to check against `VALID_HOST_REGEX`.
  * @param parsedHostname - The normalized hostname extracted from a parsed `URL`.
+ * @param port - The port to check against port-qualified entries of the allowlist.
  * @param allowedHosts - A set of allowed hostnames.
  * @param disableHostCheck - Whether to skip the allowed-hosts allowlist check.
  * @param errorPrefix - Context prefix for thrown error messages.
- * @throws Error if the host contains disallowed characters or the hostname is not in the allowlist.
+ * @throws Error if the host contains disallowed characters or the hostname or port is not allowed.
  */
 function validateHost(
   rawHost: string,
   parsedHostname: string,
+  port: string | undefined,
   allowedHosts: ReadonlySet<string>,
   disableHostCheck: boolean,
   errorPrefix: string,
@@ -174,7 +178,7 @@ function validateHost(
     throw new Error(`${errorPrefix} contains characters that are not allowed.`);
   }
 
-  if (!disableHostCheck && !isHostAllowed(parsedHostname, allowedHosts)) {
+  if (!disableHostCheck && !isHostAllowed(parsedHostname, allowedHosts, port)) {
     throw new Error(`${errorPrefix} is not allowed.`);
   }
 }
@@ -186,22 +190,26 @@ function validateHost(
  * @param headerValue - The value of the header to validate.
  * @param allowedHosts - A set of allowed hostnames.
  * @param disableHostCheck - Whether to skip the allowed-hosts allowlist check (syntax is still validated).
- * @throws Error if the header value is invalid or the hostname is not in the allowlist.
+ * @param requestUrl - The URL of the request, whose port is used if the value has none.
+ * @throws Error if the header value is invalid or the hostname or port is not allowed.
  */
 function verifyHostAllowed(
   headerName: string,
   headerValue: string,
   allowedHosts: ReadonlySet<string>,
   disableHostCheck: boolean,
+  requestUrl: URL,
 ): void {
-  const url = `http://${headerValue}`;
+  const url = `${requestUrl.protocol}//${headerValue}`;
   if (!URL.canParse(url)) {
     throw new Error(`Header "${headerName}" contains an invalid value and cannot be parsed.`);
   }
 
+  const { hostname, port } = new URL(url);
   validateHost(
     headerValue,
-    new URL(url).hostname,
+    hostname,
+    port || getEffectivePort(requestUrl),
     allowedHosts,
     disableHostCheck,
     `Header "${headerName}" with value "${headerValue}"`,
@@ -214,31 +222,45 @@ function verifyHostAllowed(
  * @param request - The incoming `Request` object containing the headers to validate.
  * @param allowedHosts - A set of allowed hostnames.
  * @param disableHostCheck - Whether to disable the host allowlist check.
+ * @param requestUrl - The URL of the request.
  * @throws Error if any of the validated headers contain invalid values.
  */
 function validateHeaders(
   request: Request,
   allowedHosts: ReadonlySet<string>,
   disableHostCheck: boolean,
+  requestUrl: URL,
 ): void {
   const headers = request.headers;
 
   // `Host` is a single-value header (RFC 9110 §7.2) and must not be comma-split.
   const hostHeader = headers.get('host')?.trim();
   if (hostHeader !== undefined) {
-    verifyHostAllowed('host', hostHeader, allowedHosts, disableHostCheck);
+    verifyHostAllowed('host', hostHeader, allowedHosts, disableHostCheck, requestUrl);
   }
 
   const xForwardedHost = getFirstHeaderValue(headers.get('x-forwarded-host'));
   if (xForwardedHost !== undefined) {
-    verifyHostAllowed('x-forwarded-host', xForwardedHost, allowedHosts, disableHostCheck);
+    verifyHostAllowed(
+      'x-forwarded-host',
+      xForwardedHost,
+      allowedHosts,
+      disableHostCheck,
+      requestUrl,
+    );
   }
 
   const forwarded = headers.get('forwarded');
   if (forwarded) {
     const forwardedParams = parseForwardedHeader(forwarded);
     if (forwardedParams.host !== undefined) {
-      verifyHostAllowed('Forwarded "host"', forwardedParams.host, allowedHosts, disableHostCheck);
+      verifyHostAllowed(
+        'Forwarded "host"',
+        forwardedParams.host,
+        allowedHosts,
+        disableHostCheck,
+        requestUrl,
+      );
     }
     if (forwardedParams.proto !== undefined && !VALID_PROTO_REGEX.test(forwardedParams.proto)) {
       throw new Error('Header "forwarded" proto parameter must be either "http" or "https".');
@@ -262,4 +284,24 @@ function validateHeaders(
         'only alphanumeric characters, hyphens, and underscores, separated by single slashes.',
     );
   }
+}
+
+/**
+ * Gets the port of a URL, falling back to the default port of its protocol, which `URL` omits.
+ *
+ * @param url - The URL to get the port from.
+ * @returns The port, or `undefined` if there is none and the protocol is not `http:` or `https:`.
+ */
+function getEffectivePort({ port, protocol }: URL): string | undefined {
+  let effectivePort: string | undefined;
+
+  if (port) {
+    effectivePort = port;
+  } else if (protocol === 'https:') {
+    effectivePort = '443';
+  } else if (protocol === 'http:') {
+    effectivePort = '80';
+  }
+
+  return effectivePort;
 }
