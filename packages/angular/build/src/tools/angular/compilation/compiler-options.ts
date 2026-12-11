@@ -26,6 +26,10 @@ export interface CompilerOptionOverrides {
   compilationMode?: 'full' | 'partial';
   paths?: Record<string, string[]>;
   basePath?: string;
+  libraryImportValidation?: {
+    projectRoot: string;
+    allowedSpecifiers: readonly string[];
+  };
 }
 
 export function transformCompilerOptions(

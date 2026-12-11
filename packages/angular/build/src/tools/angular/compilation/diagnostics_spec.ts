@@ -108,4 +108,29 @@ describe('convertTypeScriptDiagnostic', () => {
       lineText: '',
     });
   });
+
+  it('omits code prefix for angular-cli diagnostics with code 0', () => {
+    const sourceFile = ts.createSourceFile(
+      '/src/public-api.ts',
+      "export * from 'src/lib/helper';\n",
+      ts.ScriptTarget.Latest,
+    );
+
+    const diagnostic: ts.Diagnostic = {
+      category: ts.DiagnosticCategory.Error,
+      code: 0,
+      source: 'angular-cli',
+      file: sourceFile,
+      start: 14,
+      length: 16,
+      messageText:
+        "Non-relative import 'src/lib/helper' resolves to internal library file 'src/lib/helper.ts'.",
+    };
+
+    const result = convertTypeScriptDiagnostic(ts, diagnostic);
+
+    expect(result.text).toBe(
+      "Non-relative import 'src/lib/helper' resolves to internal library file 'src/lib/helper.ts'.",
+    );
+  });
 });

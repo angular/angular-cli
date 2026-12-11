@@ -7,6 +7,7 @@
  */
 
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { isSubDirectory, toPosixPath } from '../../../utils/path';
 import type { BuilderState } from '../builder-state';
 import type { NormalizedEntryPoint, NormalizedLibraryOptions, PackageJsonData } from '../types';
@@ -281,6 +282,10 @@ export function updateWatchedEntryPoints(
     }
 
     options.entryPoints = newEntryPoints;
+    buildState.hasEntryPointsChanges = true;
+  }
+
+  if (!isDeepStrictEqual(options.packageJson?.['imports'], packageJson['imports'])) {
     buildState.hasEntryPointsChanges = true;
   }
 
