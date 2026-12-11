@@ -4,6 +4,7 @@ import assert from 'node:assert';
 import {
   expectFileNotToExist,
   expectFileToMatch,
+  readFile,
   replaceInFile,
   writeFile,
 } from '../../../utils/fs';
@@ -134,6 +135,20 @@ export default async function () {
   for (const [filePath, fileMatch] of Object.entries(expects)) {
     await expectFileToMatch(join('dist/test-project/browser', filePath), fileMatch);
   }
+
+  // Redirects are identified by their target in the list of prerendered routes.
+  const { routes: prerenderedRoutes } = JSON.parse(
+    await readFile('dist/test-project/prerendered-routes.json'),
+  );
+  assert.deepStrictEqual(prerenderedRoutes['/ssg'], {});
+  assert.deepStrictEqual(prerenderedRoutes['/ssg-redirect'], { redirectTo: '/ssg' });
+  assert.deepStrictEqual(prerenderedRoutes['/ssg-redirect-external'], {
+    headers: { Location: 'https://example.com/docs?from=ssg&next=/ssg' },
+    redirectTo: 'https://example.com/docs?from=ssg&next=/ssg',
+  });
+  assert.deepStrictEqual(prerenderedRoutes['/ssg-redirect-via-guard'], {
+    redirectTo: '/ssg?foo=bar',
+  });
 
   // Check that server directory does not exist
   assert(

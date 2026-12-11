@@ -25,6 +25,9 @@ export type RenderResultItem =
   | {
       url: string;
       content: string;
+
+      /** The redirect target when the route was rendered as a redirect page. */
+      redirectTo?: string;
     }
   | {
       url: string;
@@ -49,18 +52,20 @@ let serverURL = DEFAULT_URL;
 async function renderPage(
   url: string,
   angularServerApp: { handle: (request: Request) => Promise<Response | null> },
-): Promise<string | null> {
+): Promise<{ content: string | null; redirectTo?: string }> {
   const response = await angularServerApp.handle(
     new Request(new URL(url, serverURL), { signal: AbortSignal.timeout(30_000) }),
   );
 
   if (!response) {
-    return null;
+    return { content: null };
   }
 
   const location = response.headers.get('Location');
 
-  return location ? generateRedirectStaticPage(location) : response.text();
+  return location
+    ? { content: generateRedirectStaticPage(location), redirectTo: location }
+    : { content: await response.text() };
 }
 
 /**
@@ -77,13 +82,13 @@ async function renderPages(urls: string[]): Promise<RenderResult> {
   const results: RenderResult = [];
   for (const currentUrl of urls) {
     try {
-      const content = await renderPage(currentUrl, angularServerApp);
+      const { content, redirectTo } = await renderPage(currentUrl, angularServerApp);
 
       if (content === null) {
         throw new Error('The content returned was empty.');
       }
 
-      results.push({ url: currentUrl, content });
+      results.push({ url: currentUrl, content, redirectTo });
     } catch (err) {
       assertIsError(err);
       results.push({
