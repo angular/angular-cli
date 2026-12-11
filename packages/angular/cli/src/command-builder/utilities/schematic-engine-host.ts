@@ -124,7 +124,11 @@ const legacyModules: Record<string, unknown> = {
           ? `/${project.sourceRoot}/`
           : `/${project.root}/src/`;
 
-      return `${root}${project.projectType === 'application' ? 'app' : 'lib'}`;
+      if (project.projectType === 'application') {
+        return root.replace(/\/$/, '');
+      }
+
+      return `${root}lib`;
     },
   },
 };
