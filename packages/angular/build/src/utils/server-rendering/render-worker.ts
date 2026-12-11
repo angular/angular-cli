@@ -25,6 +25,7 @@ export type RenderResultItem =
   | {
       url: string;
       content: string;
+
       /** The redirect target when the route was rendered as a redirect page. */
       redirectTo?: string;
     }
