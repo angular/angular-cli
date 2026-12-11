@@ -46,4 +46,33 @@ describe('CommonEngine', () => {
       commonEngine.render({ ...renderOptions, bootstrap: () => Promise.reject(error) }),
     ).toBeRejectedWith(jasmine.is(error));
   });
+
+  it('should reject a URL with a backslash in its host or path', async () => {
+    const bootstrap = jasmine.createSpy('bootstrap');
+    const urls = [
+      'http://localhost/public\\..\\admin',
+      'http://localhost\\admin?/public',
+      '/public\\..\\admin',
+    ];
+
+    for (const url of urls) {
+      await expectAsync(commonEngine.render({ ...renderOptions, url, bootstrap }))
+        .withContext(url)
+        .toBeRejectedWithError(Error, 'URL must not contain a backslash in its host or path.');
+    }
+
+    expect(bootstrap).not.toHaveBeenCalled();
+  });
+
+  it('should allow a backslash in the query string', async () => {
+    const error = new Error('Bootstrap error');
+
+    await expectAsync(
+      commonEngine.render({
+        ...renderOptions,
+        url: 'http://localhost/search?q=a\\b',
+        bootstrap: () => Promise.reject(error),
+      }),
+    ).toBeRejectedWith(jasmine.is(error));
+  });
 });

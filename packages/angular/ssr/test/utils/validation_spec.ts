@@ -16,7 +16,12 @@ import {
   normalizeTrustProxyHeaders,
   parseForwardedHeader,
 } from '../../src/utils/headers';
-import { sanitizeRequestHeaders, validateRequest, validateUrl } from '../../src/utils/validation';
+import {
+  hasBackslashBeforeQuery,
+  sanitizeRequestHeaders,
+  validateRequest,
+  validateUrl,
+} from '../../src/utils/validation';
 
 describe('Validation Utils', () => {
   describe('getFirstHeaderValue', () => {
@@ -274,6 +279,22 @@ describe('Validation Utils', () => {
           .withContext(`URL: "${url}"`)
           .toThrowError(error);
       }
+    });
+  });
+
+  describe('hasBackslashBeforeQuery', () => {
+    it('should return true for a backslash in the path or host', () => {
+      expect(hasBackslashBeforeQuery('/public\\..\\admin')).toBeTrue();
+      expect(hasBackslashBeforeQuery('\\admin')).toBeTrue();
+      expect(hasBackslashBeforeQuery('http://example.com\\admin?/public')).toBeTrue();
+      expect(hasBackslashBeforeQuery('/admin\\report?q=a\\b')).toBeTrue();
+    });
+
+    it('should return false for a backslash in the query string or fragment', () => {
+      expect(hasBackslashBeforeQuery('/search?q=a\\b')).toBeFalse();
+      expect(hasBackslashBeforeQuery('/search?q=a\\b#top')).toBeFalse();
+      expect(hasBackslashBeforeQuery('/page#a\\b')).toBeFalse();
+      expect(hasBackslashBeforeQuery('/public/admin')).toBeFalse();
     });
   });
 

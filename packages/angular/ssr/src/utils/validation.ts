@@ -105,6 +105,29 @@ export function validateUrl(
 }
 
 /**
+ * Checks whether a request path or URL contains a backslash before its query string or fragment.
+ *
+ * The URL parser treats such a backslash as a `/` in `http:` and `https:` URLs, so `/public\..\admin`
+ * is resolved to `/admin`, while a reverse proxy may match the raw path. Browsers never send one.
+ *
+ * @param url - The request path or URL to check.
+ * @returns `true` if a backslash appears before the first `?` or `#`, otherwise `false`.
+ */
+export function hasBackslashBeforeQuery(url: string): boolean {
+  const backslashIndex = url.indexOf('\\');
+  if (backslashIndex === -1) {
+    return false;
+  }
+
+  const queryIndex = url.indexOf('?');
+  const hashIndex = url.indexOf('#');
+  const suffixIndex =
+    queryIndex === -1 ? hashIndex : hashIndex === -1 ? queryIndex : Math.min(queryIndex, hashIndex);
+
+  return suffixIndex === -1 || backslashIndex < suffixIndex;
+}
+
+/**
  * Sanitizes the proxy headers of a request by removing unallowed `X-Forwarded-*` headers.
  * If no headers need to be removed, the original request is returned unchanged.
  *

@@ -13,7 +13,7 @@ import * as fs from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { URL } from 'node:url';
 import { ensureError } from '../../../src/utils/error';
-import { validateUrl } from '../../../src/utils/validation';
+import { hasBackslashBeforeQuery, validateUrl } from '../../../src/utils/validation';
 import { getAllowedHostsFromEnv } from '../environment-options';
 import { attachNodeGlobalErrorHandlers } from '../errors';
 import { CommonEngineInlineCriticalCssProcessor } from './inline-css-processor';
@@ -94,6 +94,10 @@ export class CommonEngine {
    */
   async render(opts: CommonEngineRenderOptions): Promise<string> {
     const { url } = opts;
+
+    if (url && hasBackslashBeforeQuery(url)) {
+      throw new Error('URL must not contain a backslash in its host or path.');
+    }
 
     if (url && URL.canParse(url)) {
       const urlObj = new URL(url);

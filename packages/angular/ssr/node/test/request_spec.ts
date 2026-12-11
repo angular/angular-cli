@@ -74,6 +74,17 @@ describe('createRequestUrl', () => {
     expect(url.href).toBe('https://example.com/test?a=1');
   });
 
+  it('should preserve a backslash in the query string', () => {
+    const url = createRequestUrl(
+      createRequest({
+        headers: { host: 'example.com' },
+        url: '/search?q=a\\b',
+      }),
+      new Set(),
+    );
+    expect(url.href).toBe('http://example.com/search?q=a\\b');
+  });
+
   it('should prioritize "originalUrl" over "url" for the path', () => {
     const url = createRequestUrl(
       createRequest({
@@ -285,6 +296,12 @@ describe('createRequestUrl', () => {
         error: 'Invalid request URL path.',
       },
       { headers: { host: 'good.test' }, url: ':80/test', error: 'Invalid request URL path.' },
+      {
+        headers: { host: 'good.test' },
+        url: '/public\\..\\admin',
+        error: 'Invalid request URL path.',
+      },
+      { headers: { host: 'good.test' }, url: '/admin\\report', error: 'Invalid request URL path.' },
     ];
 
     for (const { headers, url = '/test', error } of cases) {
