@@ -43,6 +43,6 @@ export const release = {
   releaseNotes: {
     groupOrder: ['@angular/cli', '@schematics/angular', '@angular-devkit/schematics-cli'],
   },
-  publishRegistry: 'https://wombat-dressing-room.appspot.com',
+  exitGate: { projectName: 'angular-cli' },
   releasePrLabels: ['action: merge'],
 };
