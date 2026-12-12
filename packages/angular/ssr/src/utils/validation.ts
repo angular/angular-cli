@@ -87,52 +87,75 @@ export function getFirstHeaderValue(
 }
 
 /**
- * Validates a request.
+ * Validates that a given URL has no backslash, ASCII control character or dot segment in its host
+ * or path, no fragment and no leading or trailing space, uses an HTTP(S) protocol, contains no
+ * credentials or disallowed hostname characters, and has an allowed hostname.
  *
- * @param request - The incoming `Request` object to validate.
- * @param allowedHosts - A set of allowed hostnames.
- * @param disableHostCheck - Whether to disable the host check.
- * @throws Error if any of the validated headers contain invalid values.
- */
-export function validateRequest(
-  request: Request,
-  allowedHosts: ReadonlySet<string>,
-  disableHostCheck: boolean,
-): void {
-  validateHeaders(request, allowedHosts, disableHostCheck);
-  validateUrl(new URL(request.url), allowedHosts, disableHostCheck);
-}
-
-/**
- * Validates that a given URL uses an HTTP(S) protocol, contains no credentials or disallowed
- * hostname characters, and has an allowed hostname.
- *
- * @param url - The URL object to validate.
+ * @param url - The URL to validate, as it was received.
  * @param allowedHosts - A set of allowed hostnames.
  * @param disableHostCheck - Whether to skip the allowed-hosts allowlist check.
- * @throws Error if the protocol is not HTTP(S), credentials or disallowed characters are present,
- * or the hostname is not in the allowlist.
+ * @returns The parsed URL.
+ * @throws Error if the URL contains a backslash, a control character, a dot segment, a fragment or
+ * a leading or trailing space, the protocol is not HTTP(S), credentials or disallowed characters
+ * are present, or the hostname is not in the allowlist.
  */
 export function validateUrl(
-  url: URL,
+  url: string,
   allowedHosts: ReadonlySet<string>,
   disableHostCheck = false,
-): void {
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error(`URL with protocol "${url.protocol}" is not allowed.`);
+): URL {
+  // Checked before parsing, as the URL parser rewrites them.
+  if (hasBackslashOrDotSegment(url)) {
+    throw new Error('URL must not contain a backslash or a dot segment in its host or path.');
   }
 
-  if (url.username || url.password) {
+  const parsedUrl = new URL(url);
+  const { protocol, hostname } = parsedUrl;
+  if (protocol !== 'http:' && protocol !== 'https:') {
+    throw new Error(`URL with protocol "${protocol}" is not allowed.`);
+  }
+
+  if (parsedUrl.username || parsedUrl.password) {
     throw new Error('URL must not contain credentials.');
   }
 
   validateHost(
-    url.hostname,
-    url.hostname,
+    hostname,
+    hostname,
     allowedHosts,
     disableHostCheck,
-    `URL with hostname "${url.hostname}"`,
+    `URL with hostname "${hostname}"`,
   );
+
+  return parsedUrl;
+}
+
+/**
+ * Matches a request path or URL that has no backslash, ASCII control character or dot segment
+ * (`.` or `..`, also spelled with `%2e`) before its query string, no `#`, and no leading or
+ * trailing space outside its query string. A segment cannot contain a `/`, so the match takes
+ * linear time.
+ */
+const VALID_URL_PATH_REGEX =
+  // eslint-disable-next-line no-control-regex, max-len
+  /^(?! )(?!(?:\.|%2e){1,2}(?:[/?]|$))[^?#/\\\x00-\x1f\x7f]*(?:\/(?!(?:\.|%2e){1,2}(?:[/?]|$))[^?#/\\\x00-\x1f\x7f]*)*(?:\?[^#]*$|(?<! )$)/i;
+
+/**
+ * Checks whether a request path or URL contains a backslash, an ASCII control character or a dot
+ * segment before its query string, a `#`, or a leading or trailing space outside its query string.
+ *
+ * In `http:` and `https:` URLs the URL parser treats such a backslash as a `/`, removes tabs,
+ * newlines and these spaces, resolves `.` and `..` segments, and ends the path at a `#`, so
+ * `/public\..\admin` and `/admin#/../public` become `/admin`, and `/admin//..` becomes `/admin/`,
+ * while a reverse proxy or a middleware may match another path. Browsers never send any of them,
+ * and a request target has no fragment (RFC 9112 §3.2).
+ *
+ * @param url - The request path or URL to check.
+ * @returns `true` if a backslash, a control character or a dot segment appears before the first
+ * `?`, or the value has a `#` or such a leading or trailing space, otherwise `false`.
+ */
+export function hasBackslashOrDotSegment(url: string): boolean {
+  return !VALID_URL_PATH_REGEX.test(url);
 }
 
 /**
@@ -267,7 +290,7 @@ function isHostAllowed(hostname: string, allowedHosts: ReadonlySet<string>): boo
  * @param disableHostCheck - Whether to disable the host check.
  * @throws Error if any of the validated headers contain invalid values.
  */
-function validateHeaders(
+export function validateHeaders(
   request: Request,
   allowedHosts: ReadonlySet<string>,
   disableHostCheck: boolean,

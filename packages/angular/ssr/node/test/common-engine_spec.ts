@@ -1,0 +1,109 @@
+/**
+ * @license
+ * Copyright Google LLC All Rights Reserved.
+ *
+ * Use of this source code is governed by an MIT-style license that can be
+ * found in the LICENSE file at https://angular.dev/license
+ */
+
+// The compiler is needed as tests are in JIT.
+/* eslint-disable import/no-unassigned-import */
+import '@angular/compiler';
+/* eslint-enable import/no-unassigned-import */
+
+import { CommonEngine } from '../src/common-engine/common-engine';
+
+describe('CommonEngine', () => {
+  const renderOptions = {
+    document: '<html><head></head><body><app-root></app-root></body></html>',
+    url: 'http://localhost/',
+  };
+
+  let commonEngine: CommonEngine;
+
+  beforeEach(() => {
+    commonEngine = new CommonEngine({ allowedHosts: ['localhost'] });
+  });
+
+  it('should reject a URL with a backslash or a dot segment in its host or path', async () => {
+    spyOn(console, 'error');
+    const bootstrap = jasmine.createSpy('bootstrap');
+    const urls = [
+      'http://localhost/public\\..\\admin',
+      'http://localhost\\admin?/public',
+      '/public\\..\\admin',
+      'http://localhost/admin//..',
+      '/admin//..',
+      'http://localhost/public/.\t./admin',
+      'http://localhost/admin#x/../public',
+      '/admin#x/../public',
+      'http://localhost/admin//.. ',
+      ' ../admin',
+    ];
+
+    for (const url of urls) {
+      await expectAsync(commonEngine.render({ ...renderOptions, url, bootstrap }))
+        .withContext(url)
+        .toBeRejectedWithError(
+          Error,
+          'URL must not contain a backslash or a dot segment in its host or path.',
+        );
+    }
+
+    expect(bootstrap).not.toHaveBeenCalled();
+  });
+
+  it('should only suggest "allowedHosts" when the host is not allowed', async () => {
+    const consoleErrorSpy = spyOn(console, 'error');
+    const hint =
+      ' Please provide a list of allowed hosts in the "allowedHosts" option in the "CommonEngine" constructor.';
+
+    for (const { url, message } of [
+      {
+        url: 'http://evil.test/',
+        message: `ERROR: URL with hostname "evil.test" is not allowed.${hint}`,
+      },
+      {
+        url: 'http://localhost/admin//..',
+        message: 'ERROR: URL must not contain a backslash or a dot segment in its host or path.',
+      },
+      { url: 'ftp://localhost/', message: 'ERROR: URL with protocol "ftp:" is not allowed.' },
+    ]) {
+      await expectAsync(commonEngine.render({ ...renderOptions, url })).toBeRejected();
+      expect(consoleErrorSpy).withContext(url).toHaveBeenCalledOnceWith(message, '');
+      consoleErrorSpy.calls.reset();
+    }
+  });
+
+  it('should fall back to the document when no allowed hosts are configured', async () => {
+    const consoleErrorSpy = spyOn(console, 'error');
+    const bootstrap = jasmine.createSpy('bootstrap');
+
+    for (const url of ['http://localhost/public\\..\\admin', '/public\\..\\admin']) {
+      await expectAsync(new CommonEngine().render({ ...renderOptions, url, bootstrap }))
+        .withContext(url)
+        .toBeResolvedTo(renderOptions.document);
+      expect(consoleErrorSpy)
+        .withContext(url)
+        .toHaveBeenCalledOnceWith(
+          'ERROR: URL must not contain a backslash or a dot segment in its host or path.',
+          jasmine.stringMatching('Falling back to client side rendering'),
+        );
+      consoleErrorSpy.calls.reset();
+    }
+
+    expect(bootstrap).not.toHaveBeenCalled();
+  });
+
+  it('should allow a backslash in the query string', async () => {
+    const error = new Error('Bootstrap error');
+
+    await expectAsync(
+      commonEngine.render({
+        ...renderOptions,
+        url: 'http://localhost/search?q=a\\b',
+        bootstrap: () => Promise.reject(error),
+      }),
+    ).toBeRejectedWith(jasmine.is(error));
+  });
+});
