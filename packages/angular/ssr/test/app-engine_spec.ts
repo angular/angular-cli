@@ -31,6 +31,17 @@ class TestHomeComponent {
   }
 }
 
+/**
+ * Creates a request that exposes its URL as it was received, as runtimes such as Deno do.
+ * In Node.js, `Request` normalizes the URL.
+ */
+function createRawUrlRequest(url: string, init?: RequestInit): Request {
+  const request = new Request('https://example.com/home', init);
+  Object.defineProperty(request, 'url', { value: url });
+
+  return request;
+}
+
 function createEntryPoint(locale: string) {
   return async () => {
     @Component({
@@ -522,6 +533,21 @@ describe('AngularAppEngine', () => {
           expect(consoleErrorSpy).toHaveBeenCalled();
         }
       });
+
+      it('should return 400 when the URL has a backslash, a dot segment, a fragment or a trailing space', async () => {
+        for (const url of [
+          'https://example.com/public\\..\\home',
+          'https://example.com/home//..',
+          'https://example.com/home#x/../public',
+          'https://example.com/home//.. ',
+        ]) {
+          const response = await appEngine.handle(createRawUrlRequest(url));
+          expect(response?.status).withContext(url).toBe(400);
+          expect(await response?.text())
+            .withContext(url)
+            .toBe('URL must not contain a backslash or a dot segment in its host or path.');
+        }
+      });
     });
 
     describe('without allowed hosts configured', () => {
@@ -572,6 +598,19 @@ describe('AngularAppEngine', () => {
         expect(consoleErrorSpy).toHaveBeenCalledWith(
           jasmine.stringMatching(
             'Header "host" with value "example.com/evil" contains characters that are not allowed.',
+          ),
+        );
+      });
+
+      it('should log error and fallback to CSR when the URL has a backslash in its path', async () => {
+        const response = await appEngine.handle(
+          createRawUrlRequest('https://example.com/public\\..\\home'),
+        );
+        expect(response).not.toBeNull();
+        expect(await response?.text()).toContain('<title>CSR page</title>');
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          jasmine.stringMatching(
+            'URL must not contain a backslash or a dot segment in its host or path.',
           ),
         );
       });
@@ -632,6 +671,21 @@ describe('AngularAppEngine', () => {
       expect(response?.status).toBe(200);
       expect(await response?.text()).toContain('Home works');
       expect(consoleErrorSpy).not.toHaveBeenCalled();
+    });
+
+    it('should return 400 when the URL has a backslash in its path', async () => {
+      const response = await appEngine.handle(
+        createRawUrlRequest('https://example.com/public\\..\\home'),
+      );
+      expect(response?.status).toBe(400);
+    });
+
+    it('should validate the URL as it was received when untrusted proxy headers are removed', async () => {
+      const request = createRawUrlRequest('https://example.com/public\\..\\home', {
+        headers: { 'x-forwarded-for': '203.0.113.7' },
+      });
+      const response = await appEngine.handle(request);
+      expect(response?.status).toBe(400);
     });
   });
 });

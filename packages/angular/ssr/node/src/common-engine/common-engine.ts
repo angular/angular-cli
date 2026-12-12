@@ -13,7 +13,7 @@ import * as fs from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { URL } from 'node:url';
 import { ensureError } from '../../../src/utils/error';
-import { validateUrl } from '../../../src/utils/validation';
+import { hasBackslashOrDotSegment, validateUrl } from '../../../src/utils/validation';
 import { getAllowedHostsFromEnv } from '../environment-options';
 import { attachNodeGlobalErrorHandlers } from '../errors';
 import { CommonEngineInlineCriticalCssProcessor } from './inline-css-processor';
@@ -85,16 +85,23 @@ export class CommonEngine {
   async render(opts: CommonEngineRenderOptions): Promise<string> {
     const { url } = opts;
 
-    if (url && URL.canParse(url)) {
-      const urlObj = new URL(url);
+    if (url) {
       try {
-        validateUrl(urlObj, this.allowedHosts);
+        if (URL.canParse(url)) {
+          validateUrl(url, this.allowedHosts);
+        } else if (hasBackslashOrDotSegment(url)) {
+          throw new Error('URL must not contain a backslash or a dot segment in its host or path.');
+        }
       } catch (error) {
         const isAllowedHostConfigured = this.allowedHosts.size > 0;
+        const message = (error as Error).message;
+        const hint =
+          message.startsWith('URL with hostname ') && message.endsWith('is not allowed.')
+            ? ' Please provide a list of allowed hosts in the "allowedHosts" option in the "CommonEngine" constructor.'
+            : '';
         // eslint-disable-next-line no-console
         console.error(
-          `ERROR: ${(error as Error).message}` +
-            'Please provide a list of allowed hosts in the "allowedHosts" option in the "CommonEngine" constructor.',
+          `ERROR: ${message}${hint}`,
           isAllowedHostConfigured
             ? ''
             : '\nFalling back to client side rendering. This will become a 400 Bad Request in a future major version.',

@@ -13,6 +13,7 @@ import {
   VALID_PORT_REGEX,
   VALID_PROTO_REGEX,
   getFirstHeaderValue,
+  hasBackslashOrDotSegment,
   isProxyHeaderAllowed,
   normalizeTrustProxyHeaders,
 } from '../../src/utils/validation';
@@ -156,7 +157,7 @@ export function createRequestUrl(
   }
 
   const requestPath = originalUrl ?? url;
-  if (requestPath && !requestPath.startsWith('/')) {
+  if (requestPath && (requestPath[0] !== '/' || hasBackslashOrDotSegment(requestPath))) {
     throw new Error('Invalid request URL path.');
   }
 

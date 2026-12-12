@@ -16,7 +16,8 @@ import { joinUrlParts } from './utils/url';
 import {
   normalizeTrustProxyHeaders,
   sanitizeRequestHeaders,
-  validateRequest,
+  validateHeaders,
+  validateUrl,
 } from './utils/validation';
 
 /**
@@ -161,13 +162,17 @@ export class AngularAppEngine {
    */
   async handle(request: Request, requestContext?: unknown): Promise<Response | null> {
     const allowedHost = this.allowedHosts;
+    const disableHostCheck = AngularAppEngine.ɵdisableAllowedHostsCheck;
     const { request: securedRequest, deoptToCSR } = sanitizeRequestHeaders(
       request,
       this.trustProxyHeaders,
     );
 
     try {
-      validateRequest(securedRequest, allowedHost, AngularAppEngine.ɵdisableAllowedHostsCheck);
+      validateHeaders(securedRequest, allowedHost, disableHostCheck);
+      // The URL is validated as it was received, as cloning the request without the untrusted
+      // proxy headers can normalize it.
+      validateUrl(request.url, allowedHost, disableHostCheck);
     } catch (error) {
       return this.handleValidationError(error as Error, securedRequest);
     }

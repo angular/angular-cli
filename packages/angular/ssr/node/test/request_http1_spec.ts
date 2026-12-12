@@ -138,6 +138,24 @@ describe('createWebRequestFromNodeRequest (HTTP/1.1)', () => {
       expect(webRequest.headers.get('referer')).toBe(invalidReferer);
       expect(webRequest.referrer).toBe('about:client');
     });
+
+    it('should reject a backslash, a dot segment or a fragment in the request path', async () => {
+      for (const path of [
+        '/public\\..\\admin',
+        '/admin//..',
+        '/%2e%2e/admin',
+        '/admin#x/../public',
+      ]) {
+        const nodeRequest = await extractNodeRequest(() => {
+          request({ host: 'localhost', port, path, method: 'GET' }).end();
+        });
+
+        expect(nodeRequest.url).toBe(path);
+        expect(() => createWebRequestFromNodeRequest(nodeRequest))
+          .withContext(path)
+          .toThrowError('Invalid request URL path.');
+      }
+    });
   });
 
   describe('POST handling', () => {

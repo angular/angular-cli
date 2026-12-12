@@ -6,6 +6,7 @@ ts_project(
     testonly = True,
     srcs = glob(["**/*_spec.ts"]),
     deps = [
+        "//:node_modules/@angular/compiler",
         "//:node_modules/@types/node",
         "//packages/angular/ssr",
         "//packages/angular/ssr/node",
@@ -15,8 +16,15 @@ ts_project(
 # TODO: Clean this up when this repo runs ESM consistently.
 spec_bundle(
     name = "esm_tests_bundled",
+    config = {
+        # `AngularNodeAppEngine` imports the main entry point by its package name.
+        "alias": {
+            "@angular/ssr": "./packages/angular/ssr/index.js",
+        },
+    },
     deps = [
         ":unit_test_lib",
+        "//packages/angular/ssr/third_party/beasties:beasties_bundled",
     ],
 )
 
