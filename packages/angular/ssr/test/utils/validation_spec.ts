@@ -16,7 +16,12 @@ import {
   normalizeTrustProxyHeaders,
   parseForwardedHeader,
 } from '../../src/utils/headers';
-import { sanitizeRequestHeaders, validateRequest, validateUrl } from '../../src/utils/validation';
+import {
+  hasBackslashOrDotSegment,
+  sanitizeRequestHeaders,
+  validateRequest,
+  validateUrl,
+} from '../../src/utils/validation';
 
 describe('Validation Utils', () => {
   describe('getFirstHeaderValue', () => {
@@ -301,6 +306,46 @@ describe('Validation Utils', () => {
     });
   });
 
+  describe('hasBackslashOrDotSegment', () => {
+    it('should return true for a backslash in the path or host', () => {
+      expect(hasBackslashOrDotSegment('/public\\..\\admin')).toBeTrue();
+      expect(hasBackslashOrDotSegment('\\admin')).toBeTrue();
+      expect(hasBackslashOrDotSegment('http://example.com\\admin?/public')).toBeTrue();
+      expect(hasBackslashOrDotSegment('/admin\\report?q=a\\b')).toBeTrue();
+    });
+
+    it('should return true for a dot segment in the path', () => {
+      const urls = [
+        '/admin//..',
+        '/a%2fb/../admin',
+        '/x/./admin',
+        '/x/%2E%2e/admin',
+        '/x/.%2e/admin',
+        '/.',
+        '../admin',
+      ];
+
+      for (const url of urls) {
+        expect(hasBackslashOrDotSegment(url)).withContext(url).toBeTrue();
+      }
+    });
+
+    it('should return false for a backslash or dot segment in the query string or fragment', () => {
+      expect(hasBackslashOrDotSegment('/search?q=a\\b')).toBeFalse();
+      expect(hasBackslashOrDotSegment('/search?q=a\\b#top')).toBeFalse();
+      expect(hasBackslashOrDotSegment('/page#a\\b')).toBeFalse();
+      expect(hasBackslashOrDotSegment('/search?next=/a/../b')).toBeFalse();
+    });
+
+    it('should return false for dots that are not a path segment', () => {
+      const urls = ['/public/admin', '/.well-known/security.txt', '/a/.../b', '/a/..b', '/a/b../c'];
+
+      for (const url of urls) {
+        expect(hasBackslashOrDotSegment(url)).withContext(url).toBeFalse();
+      }
+    });
+  });
+
   describe('validateRequest', () => {
     const allowedHosts = new Set(['example.com']);
 
@@ -327,6 +372,18 @@ describe('Validation Utils', () => {
       expect(() => validateRequest(req, allowedHosts, false)).toThrowError(
         /URL with hostname "evil.com" is not allowed/,
       );
+    });
+
+    it('should throw if the URL has a backslash or a dot segment in its path', () => {
+      // `Request` normalizes the URL in Node.js, but not every runtime does.
+      for (const url of ['http://example.com/public\\..\\admin', 'http://example.com/admin//..']) {
+        const req = new Request('http://example.com');
+        Object.defineProperty(req, 'url', { value: url });
+
+        expect(() => validateRequest(req, allowedHosts, false))
+          .withContext(url)
+          .toThrowError('URL must not contain a backslash or a dot segment in its host or path.');
+      }
     });
 
     it('should throw if x-forwarded-port is invalid', () => {

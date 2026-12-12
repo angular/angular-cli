@@ -69,6 +69,11 @@ export function validateRequest(
   allowedHosts: ReadonlySet<string>,
   disableHostCheck: boolean,
 ): void {
+  // Some runtimes, such as Deno, expose the request target as it was received.
+  if (hasBackslashOrDotSegment(request.url)) {
+    throw new Error('URL must not contain a backslash or a dot segment in its host or path.');
+  }
+
   const url = new URL(request.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new Error(`URL with protocol "${url.protocol}" is not allowed.`);
@@ -124,6 +129,32 @@ export function validateUrl(
       `URL with hostname "${url.hostname}"`,
     );
   }
+}
+
+/**
+ * Matches a `.` or `..` path segment, in any of the spellings that the URL parser accepts.
+ */
+const DOT_SEGMENT_REGEX = /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i;
+
+/**
+ * Checks whether a request path or URL contains a backslash or a dot segment before its query string
+ * or fragment.
+ *
+ * In `http:` and `https:` URLs the URL parser treats such a backslash as a `/` and removes `.` and `..`
+ * segments, so `/public\..\admin` and `/admin//..` are resolved to `/admin`, while a reverse proxy or
+ * a middleware may match another path. Browsers never send either.
+ *
+ * @param url - The request path or URL to check.
+ * @returns `true` if a backslash or a dot segment appears before the first `?` or `#`, otherwise `false`.
+ */
+export function hasBackslashOrDotSegment(url: string): boolean {
+  const queryIndex = url.indexOf('?');
+  const hashIndex = url.indexOf('#');
+  const suffixIndex =
+    queryIndex === -1 ? hashIndex : hashIndex === -1 ? queryIndex : Math.min(queryIndex, hashIndex);
+  const path = suffixIndex === -1 ? url : url.slice(0, suffixIndex);
+
+  return path.includes('\\') || DOT_SEGMENT_REGEX.test(path);
 }
 
 /**
