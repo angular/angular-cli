@@ -144,6 +144,15 @@ export function transformPending(
   return ts.factory.updateCallExpression(node, newExpression, node.typeArguments, newArgs);
 }
 
+function isArgumentlessDoneCall(node: ts.Node, doneIdentifier: ts.Identifier): boolean {
+  return (
+    ts.isCallExpression(node) &&
+    node.arguments.length === 0 &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === doneIdentifier.text
+  );
+}
+
 function transformComplexDoneCallback(
   node: ts.Node,
   doneIdentifier: ts.Identifier,
@@ -177,14 +186,10 @@ function transformComplexDoneCallback(
     ? thenCallback.body
     : ts.factory.createBlock([ts.factory.createExpressionStatement(thenCallback.body)]);
 
-  const newStatements = thenCallbackBody.statements.filter((stmt) => {
-    return (
-      !ts.isExpressionStatement(stmt) ||
-      !ts.isCallExpression(stmt.expression) ||
-      !ts.isIdentifier(stmt.expression.expression) ||
-      stmt.expression.expression.text !== doneIdentifier.text
-    );
-  });
+  const newStatements = thenCallbackBody.statements.filter(
+    (stmt) =>
+      !ts.isExpressionStatement(stmt) || !isArgumentlessDoneCall(stmt.expression, doneIdentifier),
+  );
 
   if (newStatements.length === thenCallbackBody.statements.length) {
     // No "done()" call was removed, so don't transform.
@@ -250,20 +255,14 @@ function transformPromiseBasedDone(
       // promise.then(() => done())
       if (ts.isArrowFunction(promiseHandler) && !promiseHandler.parameters.length) {
         const body = promiseHandler.body;
-        if (
-          ts.isCallExpression(body) &&
-          ts.isIdentifier(body.expression) &&
-          body.expression.text === doneIdentifier.text
-        ) {
+        if (isArgumentlessDoneCall(body, doneIdentifier)) {
           isDoneHandler = true;
         }
         if (ts.isBlock(body) && body.statements.length === 1) {
           const stmt = body.statements[0];
           if (
             ts.isExpressionStatement(stmt) &&
-            ts.isCallExpression(stmt.expression) &&
-            ts.isIdentifier(stmt.expression.expression) &&
-            stmt.expression.expression.text === doneIdentifier.text
+            isArgumentlessDoneCall(stmt.expression, doneIdentifier)
           ) {
             isDoneHandler = true;
           }
@@ -385,10 +384,7 @@ export function transformDoneCallback(node: ts.Node, refactorCtx: RefactorContex
       }
 
       // Remove `done()`
-      if (
-        ts.isIdentifier(callExpr.expression) &&
-        callExpr.expression.text === doneIdentifier.text
-      ) {
+      if (isArgumentlessDoneCall(callExpr, doneIdentifier)) {
         handledUsages.push({ node: callExpr });
 
         return ts.setTextRange(ts.factory.createEmptyStatement(), callExpr.expression);

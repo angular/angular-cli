@@ -242,6 +242,22 @@ describe('Jasmine to Vitest Transformer - transformDoneCallback', () => {
       await expectTransformation(input, expected);
     });
   });
+
+  for (const statement of [
+    'done(verifyResult());',
+    'promise.then(() => { logResult(); done(verifyResult()); });',
+    'promise.catch(() => done(verifyResult()));',
+    'promise.catch(() => { done(verifyResult()); });',
+  ]) {
+    it(`should preserve the argument to done in ${statement}`, async () => {
+      const input = `it('checks the result', (done) => { ${statement} });`;
+      await expectTransformation(
+        input,
+        `// TODO: vitest-migration: The 'done' callback was used in an unhandled way. Please migrate manually.
+         ${input}`,
+      );
+    });
+  }
 });
 
 describe('transformPending', () => {
