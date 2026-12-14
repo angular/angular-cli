@@ -206,45 +206,43 @@ describe('Validation Utils', () => {
     const allowedHosts = new Set(['example.com', '*.google.com']);
 
     it('should pass for allowed hostname', () => {
-      expect(() => validateUrl(new URL('http://example.com'), allowedHosts)).not.toThrow();
+      expect(() => validateUrl('http://example.com', allowedHosts)).not.toThrow();
     });
 
     it('should pass for wildcard allowed hostname', () => {
-      expect(() => validateUrl(new URL('http://foo.google.com'), allowedHosts)).not.toThrow();
+      expect(() => validateUrl('http://foo.google.com', allowedHosts)).not.toThrow();
     });
 
     it('should throw for disallowed hostname', () => {
-      expect(() => validateUrl(new URL('http://evil.com'), allowedHosts)).toThrowError(
+      expect(() => validateUrl('http://evil.com', allowedHosts)).toThrowError(
         /URL with hostname "evil.com" is not allowed/,
       );
     });
 
     it('should match subdomains for wildcard', () => {
-      expect(() => validateUrl(new URL('http://sub.foo.google.com'), allowedHosts)).not.toThrow();
+      expect(() => validateUrl('http://sub.foo.google.com', allowedHosts)).not.toThrow();
     });
 
     it('should not match base domain for wildcard (*.google.com vs google.com)', () => {
       // Logic: hostname.endsWith('.google.com') -> 'google.com'.endsWith('.google.com') is false
-      expect(() => validateUrl(new URL('http://google.com'), allowedHosts)).toThrowError(
+      expect(() => validateUrl('http://google.com', allowedHosts)).toThrowError(
         /URL with hostname "google.com" is not allowed/,
       );
     });
 
     it('should pass for all hostnames when "*" is used', () => {
       const allowedHosts = new Set(['*']);
-      expect(() => validateUrl(new URL('http://example.com'), allowedHosts)).not.toThrow();
-      expect(() => validateUrl(new URL('http://google.com'), allowedHosts)).not.toThrow();
-      expect(() => validateUrl(new URL('http://evil.com'), allowedHosts)).not.toThrow();
+      expect(() => validateUrl('http://example.com', allowedHosts)).not.toThrow();
+      expect(() => validateUrl('http://google.com', allowedHosts)).not.toThrow();
+      expect(() => validateUrl('http://evil.com', allowedHosts)).not.toThrow();
     });
 
     it('should pass for https URLs with allowed hostnames including IDNs and IPv6', () => {
-      expect(() => validateUrl(new URL('https://example.com/page'), allowedHosts)).not.toThrow();
+      expect(() => validateUrl('https://example.com/page', allowedHosts)).not.toThrow();
       expect(() =>
-        validateUrl(new URL('https://münchen.test/page'), new Set(['xn--mnchen-3ya.test'])),
+        validateUrl('https://münchen.test/page', new Set(['xn--mnchen-3ya.test'])),
       ).not.toThrow();
-      expect(() =>
-        validateUrl(new URL('http://[::1]:4200/page'), new Set(['[::1]'])),
-      ).not.toThrow();
+      expect(() => validateUrl('http://[::1]:4200/page', new Set(['[::1]']))).not.toThrow();
     });
 
     it('should throw for non-HTTP(S) schemes, credentials, and disallowed hostname characters', () => {
@@ -275,34 +273,43 @@ describe('Validation Utils', () => {
           error: 'URL with hostname "a!b.google.com" contains characters that are not allowed.',
         },
       ]) {
-        expect(() => validateUrl(new URL(url), new Set(['*'])))
+        expect(() => validateUrl(url, new Set(['*'])))
           .withContext(`URL: "${url}"`)
           .toThrowError(error);
       }
     });
 
+    it('should throw for a backslash, a control character or a dot segment in the host or path', () => {
+      for (const url of [
+        'http://example.com/public\\..\\admin',
+        'http://example.com\\admin?/public',
+        'http://example.com/admin//..',
+        'http://example.com/public/.\t./admin',
+      ]) {
+        expect(() => validateUrl(url, allowedHosts))
+          .withContext(url)
+          .toThrowError('URL must not contain a backslash or a dot segment in its host or path.');
+      }
+    });
+
     it('should pass for any port when the allowed host has no port', () => {
-      expect(() => validateUrl(new URL('http://example.com:8080'), allowedHosts)).not.toThrow();
+      expect(() => validateUrl('http://example.com:8080', allowedHosts)).not.toThrow();
     });
 
     it('should validate the port of the URL', () => {
       const allowedHosts = new Set(['example.com:8080']);
-      expect(() => validateUrl(new URL('http://example.com:8080'), allowedHosts)).not.toThrow();
-      expect(() => validateUrl(new URL('http://example.com:4000'), allowedHosts)).toThrowError(
+      expect(() => validateUrl('http://example.com:8080', allowedHosts)).not.toThrow();
+      expect(() => validateUrl('http://example.com:4000', allowedHosts)).toThrowError(
         /URL with hostname "example.com" is not allowed/,
       );
     });
 
     it('should use the default port of the protocol when the URL has no port', () => {
-      expect(() =>
-        validateUrl(new URL('https://example.com'), new Set(['example.com:443'])),
-      ).not.toThrow();
-      expect(() =>
-        validateUrl(new URL('http://example.com'), new Set(['example.com:80'])),
-      ).not.toThrow();
-      expect(() =>
-        validateUrl(new URL('http://example.com'), new Set(['example.com:443'])),
-      ).toThrowError(/URL with hostname "example.com" is not allowed/);
+      expect(() => validateUrl('https://example.com', new Set(['example.com:443']))).not.toThrow();
+      expect(() => validateUrl('http://example.com', new Set(['example.com:80']))).not.toThrow();
+      expect(() => validateUrl('http://example.com', new Set(['example.com:443']))).toThrowError(
+        /URL with hostname "example.com" is not allowed/,
+      );
     });
   });
 
@@ -323,10 +330,28 @@ describe('Validation Utils', () => {
         '/x/.%2e/admin',
         '/.',
         '../admin',
+        '/public/..?q=1',
+        '/public/%2e#top',
       ];
 
       for (const url of urls) {
         expect(hasBackslashOrDotSegment(url)).withContext(url).toBeTrue();
+      }
+    });
+
+    it('should return true for an ASCII control character in the path or host', () => {
+      const urls = [
+        '/public/.\t./admin',
+        '/public/%2\te%2e/admin',
+        '/public/.\n./admin',
+        '/admin\r',
+        '/admin\x00',
+        '/admin\x7f',
+        'http://example.com\t/admin',
+      ];
+
+      for (const url of urls) {
+        expect(hasBackslashOrDotSegment(url)).withContext(JSON.stringify(url)).toBeTrue();
       }
     });
 
@@ -372,18 +397,6 @@ describe('Validation Utils', () => {
       expect(() => validateRequest(req, allowedHosts, false)).toThrowError(
         /URL with hostname "evil.com" is not allowed/,
       );
-    });
-
-    it('should throw if the URL has a backslash or a dot segment in its path', () => {
-      // `Request` normalizes the URL in Node.js, but not every runtime does.
-      for (const url of ['http://example.com/public\\..\\admin', 'http://example.com/admin//..']) {
-        const req = new Request('http://example.com');
-        Object.defineProperty(req, 'url', { value: url });
-
-        expect(() => validateRequest(req, allowedHosts, false))
-          .withContext(url)
-          .toThrowError('URL must not contain a backslash or a dot segment in its host or path.');
-      }
     });
 
     it('should throw if x-forwarded-port is invalid', () => {
@@ -696,7 +709,7 @@ describe('Validation Utils', () => {
           .not.toThrow();
         expect(() => validateRequest(request, new Set(['example.com:443']), false))
           .withContext(`Host: "${host}"`)
-          .toThrowError(`Header "host" with value "${host}" is not allowed.`);
+          .toThrowError('URL with hostname "example.com" is not allowed.');
       }
     });
 
@@ -758,14 +771,14 @@ describe('Validation Utils', () => {
       );
     });
 
-    it('should validate the URL unless a host header with the same value was validated', () => {
+    it('should validate the hostname of the URL before the headers', () => {
       expect(() =>
         validateRequest(
           new Request('https://evil.com', { headers: { 'host': 'evil.com' } }),
           allowedHosts,
           false,
         ),
-      ).toThrowError('Header "host" with value "evil.com" is not allowed.');
+      ).toThrowError('URL with hostname "evil.com" is not allowed.');
       expect(() =>
         validateRequest(
           new Request('https://evil.com', { headers: { 'x-forwarded-host': 'example.com' } }),
@@ -800,14 +813,16 @@ describe('Validation Utils', () => {
     });
 
     it('should validate the port of the forwarded host parameter', () => {
-      const request = new Request('https://example.com', {
+      const request = new Request('https://proxy.example.com', {
         headers: { 'forwarded': 'host=example.com' },
       });
 
-      expect(() => validateRequest(request, new Set(['example.com:443']), false)).not.toThrow();
-      expect(() => validateRequest(request, new Set(['example.com:80']), false)).toThrowError(
-        'Header "Forwarded "host"" with value "example.com" is not allowed.',
-      );
+      expect(() =>
+        validateRequest(request, new Set(['proxy.example.com', 'example.com:443']), false),
+      ).not.toThrow();
+      expect(() =>
+        validateRequest(request, new Set(['proxy.example.com', 'example.com:80']), false),
+      ).toThrowError('Header "Forwarded "host"" with value "example.com" is not allowed.');
     });
   });
 

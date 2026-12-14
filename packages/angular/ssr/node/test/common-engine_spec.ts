@@ -48,12 +48,15 @@ describe('CommonEngine', () => {
   });
 
   it('should reject a URL with a backslash or a dot segment in its host or path', async () => {
+    spyOn(console, 'error');
     const bootstrap = jasmine.createSpy('bootstrap');
     const urls = [
       'http://localhost/public\\..\\admin',
       'http://localhost\\admin?/public',
       '/public\\..\\admin',
       'http://localhost/admin//..',
+      '/admin//..',
+      'http://localhost/public/.\t./admin',
     ];
 
     for (const url of urls) {

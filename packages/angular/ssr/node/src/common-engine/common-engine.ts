@@ -95,22 +95,21 @@ export class CommonEngine {
   async render(opts: CommonEngineRenderOptions): Promise<string> {
     const { url } = opts;
 
-    if (url && hasBackslashOrDotSegment(url)) {
-      throw new Error('URL must not contain a backslash or a dot segment in its host or path.');
-    }
+    if (url) {
+      if (URL.canParse(url)) {
+        try {
+          validateUrl(url, this.allowedHosts);
+        } catch (error) {
+          // eslint-disable-next-line no-console
+          console.error(
+            `ERROR: ${(error as Error).message}` +
+              'Please provide a list of allowed hosts in the "allowedHosts" option in the "CommonEngine" constructor.',
+          );
 
-    if (url && URL.canParse(url)) {
-      const urlObj = new URL(url);
-      try {
-        validateUrl(urlObj, this.allowedHosts);
-      } catch (error) {
-        // eslint-disable-next-line no-console
-        console.error(
-          `ERROR: ${(error as Error).message}` +
-            'Please provide a list of allowed hosts in the "allowedHosts" option in the "CommonEngine" constructor.',
-        );
-
-        throw error;
+          throw error;
+        }
+      } else if (hasBackslashOrDotSegment(url)) {
+        throw new Error('URL must not contain a backslash or a dot segment in its host or path.');
       }
     }
 

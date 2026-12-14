@@ -17,7 +17,8 @@ import { joinUrlParts } from './utils/url';
 import {
   createBadRequestResponse,
   sanitizeRequestHeaders,
-  validateRequest,
+  validateHeaders,
+  validateUrl,
 } from './utils/validation';
 
 /**
@@ -183,6 +184,17 @@ export class AngularAppEngine {
    */
   async handle(request: Request, requestContext?: unknown): Promise<Response | null> {
     const allowedHost = this.allowedHosts;
+    const disableHostCheck = AngularAppEngine.ɵdisableAllowedHostsCheck;
+
+    // The URL is validated as it was received, before the request is cloned without the untrusted
+    // proxy headers.
+    let url: URL;
+    try {
+      url = validateUrl(request.url, allowedHost, disableHostCheck);
+    } catch (error) {
+      return createBadRequestResponse(request.url, error);
+    }
+
     // Warn only once, as any client can send these headers and a proxy adds them to every request.
     const securedRequest = sanitizeRequestHeaders(
       request,
@@ -194,7 +206,7 @@ export class AngularAppEngine {
     }
 
     try {
-      validateRequest(securedRequest, allowedHost, AngularAppEngine.ɵdisableAllowedHostsCheck);
+      validateHeaders(securedRequest, url, allowedHost, disableHostCheck);
     } catch (error) {
       return createBadRequestResponse(securedRequest.url, error);
     }

@@ -267,20 +267,22 @@ describe('createWebRequestFromNodeRequest (HTTP/1.1)', () => {
       }
     });
 
-    it('should reject a backslash in the request path', async () => {
-      const nodeRequest = await extractNodeRequest(() => {
-        request({
-          host: 'localhost',
-          port,
-          path: '/public\\..\\admin',
-          method: 'GET',
-        }).end();
-      });
+    it('should reject a backslash, a dot segment or a fragment in the request path', async () => {
+      for (const path of [
+        '/public\\..\\admin',
+        '/admin//..',
+        '/%2e%2e/admin',
+        '/admin#x/../public',
+      ]) {
+        const nodeRequest = await extractNodeRequest(() => {
+          request({ host: 'localhost', port, path, method: 'GET' }).end();
+        });
 
-      expect(nodeRequest.url).toBe('/public\\..\\admin');
-      expect(() => createWebRequestFromNodeRequest(nodeRequest)).toThrowError(
-        'Invalid request URL path.',
-      );
+        expect(nodeRequest.url).toBe(path);
+        expect(() => createWebRequestFromNodeRequest(nodeRequest))
+          .withContext(path)
+          .toThrowError('Invalid request URL path.');
+      }
     });
   });
 });

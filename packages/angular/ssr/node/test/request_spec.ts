@@ -308,6 +308,12 @@ describe('createRequestUrl', () => {
         url: '/a%2fb/../admin',
         error: 'Invalid request URL path.',
       },
+      {
+        headers: { host: 'good.test' },
+        url: '/admin#x/../public',
+        error: 'Invalid request URL path.',
+      },
+      { headers: { host: 'good.test' }, url: '/page?q=1#top', error: 'Invalid request URL path.' },
     ];
 
     for (const { headers, url = '/test', error } of cases) {
