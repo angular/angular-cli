@@ -179,11 +179,18 @@ export function isNgModule(value: AngularBootstrap): value is Type<unknown> {
 function asyncDestroyPlatform(platformRef: PlatformRef): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(() => {
-      if (!platformRef.destroyed) {
-        platformRef.destroy();
+      try {
+        if (!platformRef.destroyed) {
+          platformRef.destroy();
+        }
+      } catch (error) {
+        // An error thrown by a destroy hook must not escape this macrotask,
+        // otherwise it becomes an uncaught exception that can terminate the process.
+        // eslint-disable-next-line no-console
+        console.error('An error occurred while destroying the platform.', error);
+      } finally {
+        resolve();
       }
-
-      resolve();
     }, 0);
   });
 }
