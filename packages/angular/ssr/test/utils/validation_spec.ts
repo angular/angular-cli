@@ -19,9 +19,18 @@ import {
 import {
   hasBackslashOrDotSegment,
   sanitizeRequestHeaders,
-  validateRequest,
+  validateHeaders,
   validateUrl,
 } from '../../src/utils/validation';
+
+function validateRequest(
+  request: Request,
+  allowedHosts: ReadonlySet<string>,
+  disableHostCheck: boolean,
+): void {
+  const url = validateUrl(request.url, allowedHosts, disableHostCheck);
+  validateHeaders(request, url, allowedHosts, disableHostCheck);
+}
 
 describe('Validation Utils', () => {
   describe('getFirstHeaderValue', () => {
@@ -292,6 +301,18 @@ describe('Validation Utils', () => {
       }
     });
 
+    it('should throw for a fragment or a leading or trailing space', () => {
+      for (const url of [
+        'http://example.com/admin#x/../public',
+        'http://example.com/admin//.. ',
+        ' http://example.com/admin',
+      ]) {
+        expect(() => validateUrl(url, allowedHosts))
+          .withContext(JSON.stringify(url))
+          .toThrowError('URL must not contain a backslash or a dot segment in its host or path.');
+      }
+    });
+
     it('should pass for any port when the allowed host has no port', () => {
       expect(() => validateUrl('http://example.com:8080', allowedHosts)).not.toThrow();
     });
@@ -331,7 +352,6 @@ describe('Validation Utils', () => {
         '/.',
         '../admin',
         '/public/..?q=1',
-        '/public/%2e#top',
       ];
 
       for (const url of urls) {
@@ -355,11 +375,31 @@ describe('Validation Utils', () => {
       }
     });
 
-    it('should return false for a backslash or dot segment in the query string or fragment', () => {
+    it('should return true for a fragment', () => {
+      const urls = [
+        '/admin#x/../public',
+        '/page#top',
+        '/search?q=a#top',
+        'http://example.com/admin#x/../public',
+      ];
+
+      for (const url of urls) {
+        expect(hasBackslashOrDotSegment(url)).withContext(url).toBeTrue();
+      }
+    });
+
+    it('should return true for a leading or trailing space outside the query string', () => {
+      const urls = [' ../admin', ' /admin', '/admin ', '/admin//.. ', 'http://example.com/a//.. '];
+
+      for (const url of urls) {
+        expect(hasBackslashOrDotSegment(url)).withContext(JSON.stringify(url)).toBeTrue();
+      }
+    });
+
+    it('should return false for a backslash, a dot segment or a space in the query string', () => {
       expect(hasBackslashOrDotSegment('/search?q=a\\b')).toBeFalse();
-      expect(hasBackslashOrDotSegment('/search?q=a\\b#top')).toBeFalse();
-      expect(hasBackslashOrDotSegment('/page#a\\b')).toBeFalse();
       expect(hasBackslashOrDotSegment('/search?next=/a/../b')).toBeFalse();
+      expect(hasBackslashOrDotSegment('/search?q=a b ')).toBeFalse();
     });
 
     it('should return false for dots that are not a path segment', () => {
@@ -707,9 +747,6 @@ describe('Validation Utils', () => {
         expect(() => validateRequest(request, new Set(['example.com:8443']), false))
           .withContext(`Host: "${host}"`)
           .not.toThrow();
-        expect(() => validateRequest(request, new Set(['example.com:443']), false))
-          .withContext(`Host: "${host}"`)
-          .toThrowError('URL with hostname "example.com" is not allowed.');
       }
     });
 

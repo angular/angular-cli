@@ -178,11 +178,7 @@ export function createRequestUrl(
   }
 
   const requestPath = originalUrl ?? url;
-  // A request target has no fragment (RFC 9112 §3.2), and the URL parser would drop it.
-  if (
-    requestPath &&
-    (requestPath[0] !== '/' || requestPath.includes('#') || hasBackslashOrDotSegment(requestPath))
-  ) {
+  if (requestPath && (requestPath[0] !== '/' || hasBackslashOrDotSegment(requestPath))) {
     throw new Error('Invalid request URL path.');
   }
 

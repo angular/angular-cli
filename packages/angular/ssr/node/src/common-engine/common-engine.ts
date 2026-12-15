@@ -100,11 +100,13 @@ export class CommonEngine {
         try {
           validateUrl(url, this.allowedHosts);
         } catch (error) {
+          const message = (error as Error).message;
+          const hint =
+            message.startsWith('URL with hostname ') && message.endsWith('is not allowed.')
+              ? ' Please provide a list of allowed hosts in the "allowedHosts" option in the "CommonEngine" constructor.'
+              : '';
           // eslint-disable-next-line no-console
-          console.error(
-            `ERROR: ${(error as Error).message}` +
-              'Please provide a list of allowed hosts in the "allowedHosts" option in the "CommonEngine" constructor.',
-          );
+          console.error(`ERROR: ${message}${hint}`);
 
           throw error;
         }

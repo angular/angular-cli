@@ -594,8 +594,13 @@ describe('AngularAppEngine', () => {
       }
     });
 
-    it('should return 400 when the URL has a backslash or a dot segment in its path', async () => {
-      for (const url of ['https://example.com/public\\..\\home', 'https://example.com/home//..']) {
+    it('should return 400 when the URL has a backslash, a dot segment, a fragment or a trailing space', async () => {
+      for (const url of [
+        'https://example.com/public\\..\\home',
+        'https://example.com/home//..',
+        'https://example.com/home#x/../public',
+        'https://example.com/home//.. ',
+      ]) {
         const response = await appEngine.handle(createRawUrlRequest(url));
         expect(response?.status).withContext(url).toBe(400);
         expect(await response?.text())

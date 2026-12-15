@@ -57,34 +57,17 @@ export function createBadRequestResponse(
 }
 
 /**
- * Validates a request.
- *
- * @param request - The incoming `Request` object to validate.
- * @param allowedHosts - A set of allowed hostnames.
- * @param disableHostCheck - Whether to disable the host allowlist check.
- * @throws Error if any of the validated headers or the request URL contain invalid values.
- */
-export function validateRequest(
-  request: Request,
-  allowedHosts: ReadonlySet<string>,
-  disableHostCheck: boolean,
-): void {
-  const url = validateUrl(request.url, allowedHosts, disableHostCheck);
-  validateHeaders(request, url, allowedHosts, disableHostCheck);
-}
-
-/**
  * Validates that a given URL has no backslash, ASCII control character or dot segment in its host
- * or path, uses an HTTP(S) protocol, contains no credentials or disallowed hostname characters, and
- * has an allowed hostname and port.
+ * or path, no fragment and no leading or trailing space, uses an HTTP(S) protocol, contains no
+ * credentials or disallowed hostname characters, and has an allowed hostname and port.
  *
  * @param url - The URL to validate, as it was received.
  * @param allowedHosts - A set of allowed hostnames.
  * @param disableHostCheck - Whether to skip the allowed-hosts allowlist check.
  * @returns The parsed URL.
- * @throws Error if the URL contains a backslash, a control character or a dot segment, the protocol
- * is not HTTP(S), credentials or disallowed characters are present, or the hostname or port is not
- * allowed.
+ * @throws Error if the URL contains a backslash, a control character, a dot segment, a fragment or
+ * a leading or trailing space, the protocol is not HTTP(S), credentials or disallowed characters
+ * are present, or the hostname or port is not allowed.
  */
 export function validateUrl(
   url: string,
@@ -120,25 +103,27 @@ export function validateUrl(
 
 /**
  * Matches a request path or URL that has no backslash, ASCII control character or dot segment
- * (`.` or `..`, also spelled with `%2e`) before its query string or fragment. A segment cannot
- * contain a `/`, so the match takes linear time.
+ * (`.` or `..`, also spelled with `%2e`) before its query string, no `#`, and no leading or
+ * trailing space outside its query string. A segment cannot contain a `/`, so the match takes
+ * linear time.
  */
 const VALID_URL_PATH_REGEX =
-  // eslint-disable-next-line no-control-regex
-  /^(?!(?:\.|%2e){1,2}(?:[/?#]|$))[^?#/\\\x00-\x1f\x7f]*(?:\/(?!(?:\.|%2e){1,2}(?:[/?#]|$))[^?#/\\\x00-\x1f\x7f]*)*(?:[?#]|$)/i;
+  // eslint-disable-next-line no-control-regex, max-len
+  /^(?! )(?!(?:\.|%2e){1,2}(?:[/?]|$))[^?#/\\\x00-\x1f\x7f]*(?:\/(?!(?:\.|%2e){1,2}(?:[/?]|$))[^?#/\\\x00-\x1f\x7f]*)*(?:\?[^#]*$|(?<! )$)/i;
 
 /**
  * Checks whether a request path or URL contains a backslash, an ASCII control character or a dot
- * segment before its query string or fragment.
+ * segment before its query string, a `#`, or a leading or trailing space outside its query string.
  *
- * In `http:` and `https:` URLs the URL parser treats such a backslash as a `/`, removes tabs and
- * newlines, and resolves `.` and `..` segments, so `/public\..\admin` becomes `/admin` and
- * `/admin//..` becomes `/admin/`, while a reverse proxy or a middleware may match another path.
- * Browsers never send any of them.
+ * In `http:` and `https:` URLs the URL parser treats such a backslash as a `/`, removes tabs,
+ * newlines and these spaces, resolves `.` and `..` segments, and ends the path at a `#`, so
+ * `/public\..\admin` and `/admin#/../public` become `/admin`, and `/admin//..` becomes `/admin/`,
+ * while a reverse proxy or a middleware may match another path. Browsers never send any of them,
+ * and a request target has no fragment (RFC 9112 §3.2).
  *
  * @param url - The request path or URL to check.
  * @returns `true` if a backslash, a control character or a dot segment appears before the first
- * `?` or `#`, otherwise `false`.
+ * `?`, or the value has a `#` or such a leading or trailing space, otherwise `false`.
  */
 export function hasBackslashOrDotSegment(url: string): boolean {
   return !VALID_URL_PATH_REGEX.test(url);

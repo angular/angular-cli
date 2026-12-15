@@ -57,6 +57,10 @@ describe('CommonEngine', () => {
       'http://localhost/admin//..',
       '/admin//..',
       'http://localhost/public/.\t./admin',
+      'http://localhost/admin#x/../public',
+      '/admin#x/../public',
+      'http://localhost/admin//.. ',
+      ' ../admin',
     ];
 
     for (const url of urls) {
@@ -69,6 +73,28 @@ describe('CommonEngine', () => {
     }
 
     expect(bootstrap).not.toHaveBeenCalled();
+  });
+
+  it('should only suggest "allowedHosts" when the host is not allowed', async () => {
+    const consoleErrorSpy = spyOn(console, 'error');
+    const hint =
+      ' Please provide a list of allowed hosts in the "allowedHosts" option in the "CommonEngine" constructor.';
+
+    for (const { url, message } of [
+      {
+        url: 'http://evil.test/',
+        message: `ERROR: URL with hostname "evil.test" is not allowed.${hint}`,
+      },
+      {
+        url: 'http://localhost/admin//..',
+        message: 'ERROR: URL must not contain a backslash or a dot segment in its host or path.',
+      },
+      { url: 'ftp://localhost/', message: 'ERROR: URL with protocol "ftp:" is not allowed.' },
+    ]) {
+      await expectAsync(commonEngine.render({ ...renderOptions, url })).toBeRejected();
+      expect(consoleErrorSpy).withContext(url).toHaveBeenCalledOnceWith(message);
+      consoleErrorSpy.calls.reset();
+    }
   });
 
   it('should allow a backslash in the query string', async () => {
