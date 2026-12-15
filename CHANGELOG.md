@@ -1,3 +1,22 @@
+<a name="22.4.0-next.1"></a>
+
+# 22.4.0-next.1 (2026-12-15)
+
+### @angular/build
+
+| Commit                                                                                               | Type | Description                                        |
+| ---------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------- |
+| [8d2eee895e](https://github.com/angular/angular-cli/commit/8d2eee895e241c5d0230f5682dc353b1554371a1) | feat | record redirect targets in prerendered-routes.json |
+
+### @angular/ssr
+
+| Commit                                                                                               | Type | Description                                                          |
+| ---------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------------------------- |
+| [a9e52c329a](https://github.com/angular/angular-cli/commit/a9e52c329a35756cfb31353970e617f6c0cf83cf) | fix  | compare the whole language subtag when matching the preferred locale |
+| [7bba37b7af](https://github.com/angular/angular-cli/commit/7bba37b7afc4c98e0233e6242844c8740566af82) | fix  | support ports in `allowedHosts`                                      |
+
+<!-- CHANGELOG SPLIT MARKER -->
+
 <a name="22.4.0-next.0"></a>
 
 # 22.4.0-next.0 (2026-12-10)
