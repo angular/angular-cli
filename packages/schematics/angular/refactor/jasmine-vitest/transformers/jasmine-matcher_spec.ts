@@ -49,6 +49,33 @@ describe('Jasmine to Vitest Transformer - transformAsymmetricMatchers', () => {
   });
 });
 
+describe('transformToContain', () => {
+  it('should use toContainEqual for an asymmetric matcher', async () => {
+    await expectTransformation(
+      `expect(['foo']).toContain(jasmine.any(String));`,
+      `expect(['foo']).toContainEqual(expect.any(String));`,
+    );
+  });
+
+  it('should use toContainEqual when the asymmetric matcher already uses expect', async () => {
+    await expectTransformation(
+      `expect(['foo']).toContain(expect.any(String));`,
+      `expect(['foo']).toContainEqual(expect.any(String));`,
+    );
+  });
+
+  it('should preserve negation when matching an array element', async () => {
+    await expectTransformation(
+      `expect(['foo']).not.toContain(jasmine.stringMatching(/foo/));`,
+      `expect(['foo']).not.toContainEqual(expect.stringMatching(/foo/));`,
+    );
+  });
+
+  it('should preserve substring assertions', async () => {
+    await expectTransformation(`expect('abc').toContain('b');`, `expect('abc').toContain('b');`);
+  });
+});
+
 describe('transformExpectAsync', () => {
   const testCases = [
     {
