@@ -1,0 +1,140 @@
+/**
+ * @license
+ * Copyright Google LLC All Rights Reserved.
+ *
+ * Use of this source code is governed by an MIT-style license that can be
+ * found in the LICENSE file at https://angular.dev/license
+ */
+
+import type { DecodedSourceMap } from '@ampproject/remapping';
+import type { Program } from '@oxc-project/types';
+import { MagicString } from 'magic-string';
+import { createRequire } from 'node:module';
+import { basename } from 'node:path';
+import type { EcmaScriptModule } from 'oxc-parser';
+import { loadInputSourceMap, removeSourceMappingURL } from '../../../utils/source-map';
+import {
+  type LazyRoutesTransformOptions,
+  applyLazyRoutesTransform,
+  mightContainLazyRoutes,
+} from './lazy-routes-transformer';
+import type { AngularTransformContext } from './transform-utils';
+
+export interface AngularTransformOptions {
+  /** Whether `code` has already been transpiled to JavaScript (even if `filename` ends in `.ts`). */
+  isJavaScript?: boolean;
+
+  /** Whether to emit or remap an inline base64 sourcemap when edits are made. */
+  sourcemap?: boolean;
+
+  /** Options for the lazy-routes SSR metadata transformer. Omit to skip. */
+  lazyRoutes?: LazyRoutesTransformOptions;
+}
+
+let localRequire: NodeRequire | undefined;
+let oxcParserModule: typeof import('oxc-parser') | undefined;
+let remappingFn: typeof import('@ampproject/remapping').default | undefined;
+
+function getOxcParser(): typeof import('oxc-parser') {
+  if (!oxcParserModule) {
+    localRequire ??= createRequire(__filename);
+    oxcParserModule = localRequire('oxc-parser') as typeof import('oxc-parser');
+  }
+
+  return oxcParserModule;
+}
+
+function getRemapping(): typeof import('@ampproject/remapping').default {
+  if (!remappingFn) {
+    localRequire ??= createRequire(__filename);
+    remappingFn = localRequire(
+      '@ampproject/remapping',
+    ) as typeof import('@ampproject/remapping').default;
+  }
+
+  return remappingFn;
+}
+
+/**
+ * Runs enabled Angular Oxc + MagicString source transformations in a single parse pass.
+ * Returns `code` unchanged (without loading `oxc-parser` or parsing) when no candidate
+ * tokens match.
+ */
+export function transformAngularCode(
+  filename: string,
+  code: string,
+  options: AngularTransformOptions,
+): string {
+  const checkLazyRoutes = !!options.lazyRoutes && mightContainLazyRoutes(code);
+  if (!checkLazyRoutes) {
+    return code;
+  }
+
+  const inputSourceMap = options.sourcemap ? loadInputSourceMap(filename, code) : undefined;
+  const strippedCode = removeSourceMappingURL(code);
+
+  const { parseSync, Visitor } = getOxcParser();
+  const parseResult = parseSync(filename, strippedCode, {
+    lang: options.isJavaScript ? 'js' : undefined,
+    sourceType: 'unambiguous',
+  });
+  if (parseResult.errors.length > 0) {
+    // Avoid editing a partially recovered AST; leave the code unchanged for downstream
+    // tooling (e.g., esbuild) to report the syntax errors.
+    return code;
+  }
+
+  const source = new MagicString(strippedCode);
+
+  let moduleInfo: EcmaScriptModule | undefined;
+  let program: Program | undefined;
+  const context: AngularTransformContext = {
+    filename,
+    code: strippedCode,
+    source,
+    Visitor,
+    getModule: () => (moduleInfo ??= parseResult.module),
+    getProgram: () => (program ??= parseResult.program),
+  };
+
+  if (checkLazyRoutes && options.lazyRoutes) {
+    applyLazyRoutesTransform(context, options.lazyRoutes);
+  }
+
+  if (!source.hasChanged()) {
+    return code;
+  }
+
+  let output = source.toString();
+  if (options.sourcemap) {
+    const sourceName = basename(filename);
+    let serializedMap: string;
+    if (inputSourceMap) {
+      const rawMap = source.generateDecodedMap({
+        hires: 'boundary',
+        file: sourceName,
+        source: sourceName,
+      });
+      const remapping = getRemapping();
+      serializedMap = remapping(
+        [{ ...rawMap, version: 3 } satisfies DecodedSourceMap, inputSourceMap],
+        () => null,
+      ).toString();
+    } else {
+      serializedMap = source
+        .generateMap({
+          hires: 'boundary',
+          file: sourceName,
+          source: sourceName,
+          includeContent: true,
+        })
+        .toString();
+    }
+
+    const base64Map = Buffer.from(serializedMap).toString('base64');
+    const separator = output.endsWith('\n') ? '' : '\n';
+    output += `${separator}//# sourceMappingURL=data:application/json;charset=utf-8;base64,${base64Map}`;
+  }
+
+  return output;
+}

@@ -6,17 +6,42 @@
  * found in the LICENSE file at https://angular.dev/license
  */
 
-import assert from 'node:assert';
+import type {
+  Expression,
+  ObjectExpression,
+  ObjectProperty,
+  ObjectPropertyKind,
+} from '@oxc-project/types';
 import { relative } from 'node:path/posix';
-import ts from 'typescript';
+import { type AngularTransformContext, getStringLiteralValue } from './transform-utils';
 
 /**
- * A transformer factory that adds a property to the lazy-loaded route object.
- * This property is used to allow for the retrieval of the module path during SSR.
- *
- * @param compilerOptions The compiler options.
- * @param compilerHost The compiler host.
- * @returns A transformer factory.
+ * Resolves a dynamic import module specifier relative to `containingFile` to a POSIX-normalized
+ * file path, or `undefined` if the module cannot be resolved.
+ */
+export type ResolveModuleFn = (specifier: string, containingFile: string) => string | undefined;
+
+/**
+ * Options for applying the lazy-routes SSR metadata transformation.
+ */
+export interface LazyRoutesTransformOptions {
+  /** POSIX-normalized base path used to compute the relative `ɵentryName`. */
+  basePath: string;
+
+  /** Resolves a module specifier relative to the importing file. */
+  resolveModule: ResolveModuleFn;
+}
+
+/**
+ * Fast-path check for whether source code may contain `loadComponent` or `loadChildren`.
+ */
+export function mightContainLazyRoutes(code: string): boolean {
+  return code.includes('loadC');
+}
+
+/**
+ * Appends a `ɵentryName` SSR metadata spread property to lazy-loaded route object literals
+ * containing `loadComponent` or `loadChildren` with a statically analyzable dynamic `import()`.
  *
  * @example
  * **Before:**
@@ -35,191 +60,121 @@ import ts from 'typescript';
  *   {
  *     path: 'lazy',
  *     loadChildren: () => import('./lazy/lazy.module').then(m => m.LazyModule),
- *     ...(typeof ngServerMode !== "undefined" && ngServerMode ? { ɵentryName: "./lazy/lazy.module.ts" }: {})
+ *     ...(typeof ngServerMode !== "undefined" && ngServerMode ? { ɵentryName: "lazy/lazy.module.ts" } : {})
  *   }
  * ];
  * ```
  */
-export function lazyRoutesTransformer(
-  compilerOptions: ts.CompilerOptions,
-  compilerHost: ts.CompilerHost,
-): ts.TransformerFactory<ts.SourceFile> {
-  const moduleResolutionCache = compilerHost.getModuleResolutionCache?.();
-  assert(
-    typeof compilerOptions.basePath === 'string',
-    'compilerOptions.basePath should be a string.',
-  );
-  const basePath = compilerOptions.basePath;
+export function applyLazyRoutesTransform(
+  context: AngularTransformContext,
+  options: LazyRoutesTransformOptions,
+): void {
+  if (context.getModule().dynamicImports.length === 0) {
+    return;
+  }
 
-  return (context: ts.TransformationContext) => {
-    const factory = context.factory;
-
-    const visitor = (node: ts.Node): ts.Node => {
-      if (!ts.isObjectLiteralExpression(node)) {
-        // Not an object literal, so skip it.
-        return ts.visitEachChild(node, visitor, context);
+  const visitor = new context.Visitor({
+    ObjectExpression(node) {
+      const loadProperty = getLoadComponentOrChildrenProperty(node);
+      if (!loadProperty) {
+        return;
       }
 
-      const loadFunction = getLoadComponentOrChildrenProperty(node)?.initializer;
-      // Check if the initializer is an arrow function or a function expression
-      if (
-        !loadFunction ||
-        (!ts.isArrowFunction(loadFunction) && !ts.isFunctionExpression(loadFunction))
-      ) {
-        return ts.visitEachChild(node, visitor, context);
+      const specifier = getImportSpecifier(loadProperty.value);
+      if (specifier === undefined) {
+        return;
       }
 
-      let callExpression: ts.CallExpression | undefined;
-
-      if (ts.isArrowFunction(loadFunction)) {
-        // Handle arrow functions: body can either be a block or a direct call expression
-        const body = loadFunction.body;
-
-        if (ts.isBlock(body)) {
-          // Arrow function with a block: check the first statement for a return call expression
-          const firstStatement = body.statements[0];
-
-          if (
-            firstStatement &&
-            ts.isReturnStatement(firstStatement) &&
-            firstStatement.expression &&
-            ts.isCallExpression(firstStatement.expression)
-          ) {
-            callExpression = firstStatement.expression;
-          }
-        } else if (ts.isCallExpression(body)) {
-          // Arrow function with a direct call expression as its body
-          callExpression = body;
-        }
-      } else if (ts.isFunctionExpression(loadFunction)) {
-        // Handle function expressions: check for a return statement with a call expression
-        const returnExpression = loadFunction.body.statements.find(
-          ts.isReturnStatement,
-        )?.expression;
-
-        if (returnExpression && ts.isCallExpression(returnExpression)) {
-          callExpression = returnExpression;
-        }
-      }
-
-      if (!callExpression) {
-        return ts.visitEachChild(node, visitor, context);
-      }
-
-      // Optionally check for the 'then' property access expression
-      const expression = callExpression.expression;
-      if (
-        !ts.isCallExpression(expression) &&
-        ts.isPropertyAccessExpression(expression) &&
-        expression.name.text !== 'then'
-      ) {
-        return ts.visitEachChild(node, visitor, context);
-      }
-
-      const importExpression = ts.isPropertyAccessExpression(expression)
-        ? expression.expression // Navigate to the underlying expression for 'then'
-        : callExpression;
-
-      // Ensure the underlying expression is an import call
-      if (
-        !ts.isCallExpression(importExpression) ||
-        importExpression.expression.kind !== ts.SyntaxKind.ImportKeyword
-      ) {
-        return ts.visitEachChild(node, visitor, context);
-      }
-
-      // Check if the argument to the import call is a string literal
-      const callExpressionArgument = importExpression.arguments[0];
-      if (!ts.isStringLiteralLike(callExpressionArgument)) {
-        // Not a string literal, so skip it.
-        return ts.visitEachChild(node, visitor, context);
-      }
-
-      const resolvedPath = ts.resolveModuleName(
-        callExpressionArgument.text,
-        node.getSourceFile().fileName,
-        compilerOptions,
-        compilerHost,
-        moduleResolutionCache,
-      )?.resolvedModule?.resolvedFileName;
-
+      const resolvedPath = options.resolveModule(specifier, context.filename);
       if (!resolvedPath) {
-        // Could not resolve the module, so skip it.
-        return ts.visitEachChild(node, visitor, context);
+        return;
       }
 
-      const resolvedRelativePath = relative(basePath, resolvedPath);
-
-      // Create the new property
-      // Example: `...(typeof ngServerMode !== "undefined" && ngServerMode ? { ɵentryName: "src/home.ts" }: {})`
-      const newProperty = factory.createSpreadAssignment(
-        factory.createParenthesizedExpression(
-          factory.createConditionalExpression(
-            factory.createBinaryExpression(
-              factory.createBinaryExpression(
-                factory.createTypeOfExpression(factory.createIdentifier('ngServerMode')),
-                factory.createToken(ts.SyntaxKind.ExclamationEqualsEqualsToken),
-                factory.createStringLiteral('undefined'),
-              ),
-              factory.createToken(ts.SyntaxKind.AmpersandAmpersandToken),
-              factory.createIdentifier('ngServerMode'),
-            ),
-            factory.createToken(ts.SyntaxKind.QuestionToken),
-            factory.createObjectLiteralExpression([
-              factory.createPropertyAssignment(
-                factory.createIdentifier('ɵentryName'),
-                factory.createStringLiteral(resolvedRelativePath),
-              ),
-            ]),
-            factory.createToken(ts.SyntaxKind.ColonToken),
-            factory.createObjectLiteralExpression([]),
-          ),
-        ),
+      const resolvedRelativePath = relative(options.basePath, resolvedPath);
+      const lastProperty = node.properties[node.properties.length - 1];
+      context.source.appendRight(
+        lastProperty.end,
+        `, ...(typeof ngServerMode !== "undefined" && ngServerMode ? { ɵentryName: ${JSON.stringify(resolvedRelativePath)} } : {})`,
       );
+    },
+  });
 
-      // Add the new property to the object literal.
-      return factory.updateObjectLiteralExpression(node, [...node.properties, newProperty]);
-    };
-
-    return (sourceFile) => {
-      const text = sourceFile.text;
-      if (!text.includes('loadC')) {
-        // Fast check for 'loadComponent' and 'loadChildren'.
-        return sourceFile;
-      }
-
-      return ts.visitEachChild(sourceFile, visitor, context);
-    };
-  };
+  visitor.visit(context.getProgram());
 }
 
 /**
- * Retrieves the property assignment for the `loadComponent` or `loadChildren` property of a route object.
- *
- * @param node The object literal expression to search.
- * @returns The property assignment if found, otherwise `undefined`.
+ * Retrieves the `loadComponent` or `loadChildren` property from a route object literal.
  */
-function getLoadComponentOrChildrenProperty(
-  node: ts.ObjectLiteralExpression,
-): ts.PropertyAssignment | undefined {
-  let hasPathProperty = false;
-  let loadComponentOrChildrenProperty: ts.PropertyAssignment | undefined;
+function getLoadComponentOrChildrenProperty(node: ObjectExpression): ObjectProperty | undefined {
   for (const prop of node.properties) {
-    if (!ts.isPropertyAssignment(prop) || !ts.isIdentifier(prop.name)) {
+    if (
+      !isInitProperty(prop) ||
+      prop.shorthand ||
+      prop.computed ||
+      prop.key.type !== 'Identifier'
+    ) {
       continue;
     }
 
-    const propertyNameText = prop.name.text;
-    if (propertyNameText === 'path') {
-      hasPathProperty = true;
-    } else if (propertyNameText === 'loadComponent' || propertyNameText === 'loadChildren') {
-      loadComponentOrChildrenProperty = prop;
-    }
-
-    if (hasPathProperty && loadComponentOrChildrenProperty) {
-      break;
+    if (prop.key.name === 'loadComponent' || prop.key.name === 'loadChildren') {
+      return prop;
     }
   }
 
-  return loadComponentOrChildrenProperty;
+  return undefined;
+}
+
+/**
+ * Determines whether an object literal member is a plain `key: value` property
+ * (excluding spreads, methods, getters, and setters).
+ */
+function isInitProperty(prop: ObjectPropertyKind): prop is ObjectProperty {
+  return prop.type === 'Property' && prop.kind === 'init' && !prop.method;
+}
+
+/**
+ * Extracts the string literal specifier from an arrow function or function expression returning
+ * `import('...')` or `import('...').then(...)`.
+ */
+function getImportSpecifier(loadFunction: Expression): string | undefined {
+  let target: Expression | null | undefined;
+
+  if (loadFunction.type === 'ArrowFunctionExpression') {
+    if (loadFunction.body.type === 'BlockStatement') {
+      const firstStatement = loadFunction.body.body[0];
+      if (firstStatement?.type === 'ReturnStatement') {
+        target = firstStatement.argument;
+      }
+    } else {
+      target = loadFunction.body;
+    }
+  } else if (loadFunction.type === 'FunctionExpression') {
+    const returnStatement = loadFunction.body?.body.find(
+      (statement) => statement.type === 'ReturnStatement',
+    );
+    target = returnStatement?.argument;
+  }
+
+  if (!target) {
+    return undefined;
+  }
+
+  if (target.type === 'ImportExpression') {
+    return getStringLiteralValue(target.source);
+  }
+
+  if (
+    target.type === 'CallExpression' &&
+    !target.optional &&
+    target.callee.type === 'MemberExpression' &&
+    !target.callee.computed &&
+    !target.callee.optional &&
+    target.callee.property.type === 'Identifier' &&
+    target.callee.property.name === 'then' &&
+    target.callee.object.type === 'ImportExpression'
+  ) {
+    return getStringLiteralValue(target.callee.object.source);
+  }
+
+  return undefined;
 }
