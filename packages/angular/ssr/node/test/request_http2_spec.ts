@@ -273,5 +273,23 @@ describe('createWebRequestFromNodeRequest (HTTP/2)', () => {
           .toThrowError();
       }
     });
+
+    it('should reject a backslash, a dot segment or a fragment in the request path', async () => {
+      for (const path of [
+        '/public\\..\\admin',
+        '/admin//..',
+        '/%2e%2e/admin',
+        '/admin#x/../public',
+      ]) {
+        const nodeRequest = await extractNodeRequest(() => {
+          client.request({ ':path': path, ':method': 'GET' }).end();
+        });
+
+        expect(nodeRequest.url).toBe(path);
+        expect(() => createWebRequestFromNodeRequest(nodeRequest))
+          .withContext(path)
+          .toThrowError('Invalid request URL path.');
+      }
+    });
   });
 });
