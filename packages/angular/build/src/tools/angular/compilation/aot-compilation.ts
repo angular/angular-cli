@@ -19,7 +19,6 @@ import {
 } from '../angular-host';
 import { replaceBootstrap } from '../transformers/jit-bootstrap-transformer';
 import { type AngularTransformOptions, transformAngularCode } from '../transformers/transform';
-import { createWorkerTransformer } from '../transformers/web-worker-transformer';
 import {
   type AngularCompilationResult,
   DiagnosticModes,
@@ -77,7 +76,7 @@ class AngularCompilationState {
     public typeScriptProgram: ts.EmitAndSemanticDiagnosticsBuilderProgram,
     public readonly affectedFiles: ReadonlySet<ts.SourceFile>,
     public readonly templateDiagnosticsOptimization: ng.OptimizeFor,
-    public readonly webWorkerTransform: ts.TransformerFactory<ts.SourceFile>,
+    public readonly processWebWorker: AngularHostOptions['processWebWorker'],
     public readonly useTypeScriptTranspilation: boolean,
     public readonly diagnosticCache = new WeakMap<ts.SourceFile, ts.Diagnostic[]>(),
     public readonly declarationDiagnostics = new WeakMap<ts.SourceFile, readonly ts.Diagnostic[]>(),
@@ -376,7 +375,7 @@ export class AotCompilation extends TypeScriptCompilation {
       typeScriptProgram,
       affectedFiles,
       affectedFiles.size === 1 ? OptimizeFor.SingleFile : OptimizeFor.WholeProgram,
-      createWorkerTransformer(hostOptions.processWebWorker.bind(hostOptions)),
+      hostOptions.processWebWorker.bind(hostOptions),
       useTypeScriptTranspilation,
       this.#state?.diagnosticCache,
       this.#state?.declarationDiagnostics,
@@ -524,21 +523,23 @@ export class AotCompilation extends TypeScriptCompilation {
       declarationDiagnostics,
       emittedDtsSourceFiles,
       typeScriptProgram,
-      webWorkerTransform,
+      processWebWorker,
       useTypeScriptTranspilation,
     } = this.#state;
     const compilerOptions = typeScriptProgram.getCompilerOptions();
     const emitDeclarations = !!compilerOptions.declaration;
     const buildInfoFilename = compilerOptions.tsBuildInfoFile ?? '.tsbuildinfo';
 
-    const postEmitTransformOptions: AngularTransformOptions | undefined =
-      !emitDeclarations && !this.browserOnlyBuild
-        ? {
-            isJavaScript: useTypeScriptTranspilation,
-            sourcemap: !!compilerOptions.inlineSourceMap,
-            lazyRoutes: createLazyRoutesTransformOptions(compilerOptions, compilerHost),
-          }
-        : undefined;
+    const postEmitTransformOptions: AngularTransformOptions | undefined = !emitDeclarations
+      ? {
+          isJavaScript: useTypeScriptTranspilation,
+          sourcemap: !!compilerOptions.inlineSourceMap,
+          processWebWorker,
+          lazyRoutes: this.browserOnlyBuild
+            ? undefined
+            : createLazyRoutesTransformOptions(compilerOptions, compilerHost),
+        }
+      : undefined;
 
     const emittedFiles = new Map<string, EmitFileResult>();
     const emittedSourceFiles = new Set<ts.SourceFile>();
@@ -577,7 +578,6 @@ export class AotCompilation extends TypeScriptCompilation {
       transformers.before ??= [];
       transformers.before.push(
         replaceBootstrap(() => typeScriptProgram.getProgram().getTypeChecker()),
-        webWorkerTransform,
       );
     } else if (transformers.before?.length && transformers.afterDeclarations?.length) {
       ensurePreDeclarationTransformers(transformers);

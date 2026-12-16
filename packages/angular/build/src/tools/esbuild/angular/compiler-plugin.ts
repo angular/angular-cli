@@ -264,9 +264,8 @@ export function createCompilerPlugin(
           },
           processWebWorker(workerFile, containingFile) {
             const fullWorkerPath = path.join(path.dirname(containingFile), workerFile);
-            // The synchronous API must be used due to the TypeScript compilation currently being
-            // fully synchronous and this process callback being called from within a TypeScript
-            // transformer.
+            // The synchronous API must be used due to this callback being invoked from the
+            // synchronous post-emit Angular source transform (`transformAngularCode`).
             const workerResult = bundleWebWorker(build, pluginOptions, fullWorkerPath);
 
             (result.warnings ??= []).push(...workerResult.warnings);
