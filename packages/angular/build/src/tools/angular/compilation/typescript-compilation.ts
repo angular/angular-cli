@@ -8,9 +8,11 @@
 
 import type * as ng from '@angular/compiler-cli';
 import type { PartialMessage } from 'esbuild';
+import assert from 'node:assert';
 import ts from 'typescript';
 import { canonicalizePath, toPosixPath } from '../../../utils/path';
 import { profileAsync, profileSync } from '../../../utils/profiling';
+import type { LazyRoutesTransformOptions } from '../transformers/lazy-routes-transformer';
 import { AngularCompilation, DiagnosticModes } from './angular-compilation';
 import { type CompilerOptionOverrides, transformCompilerOptions } from './compiler-options';
 import { convertTypeScriptDiagnostic } from './diagnostics';
@@ -180,4 +182,31 @@ export abstract class TypeScriptCompilation extends AngularCompilation {
 
     return result;
   }
+}
+
+/**
+ * Creates {@link LazyRoutesTransformOptions} backed by TypeScript's module resolution API.
+ */
+export function createLazyRoutesTransformOptions(
+  compilerOptions: ts.CompilerOptions,
+  compilerHost: ts.CompilerHost,
+): LazyRoutesTransformOptions {
+  assert(
+    typeof compilerOptions.basePath === 'string',
+    'compilerOptions.basePath should be a string.',
+  );
+  const basePath = compilerOptions.basePath;
+  const moduleResolutionCache = compilerHost.getModuleResolutionCache?.();
+
+  return {
+    basePath,
+    resolveModule: (specifier, containingFile) =>
+      ts.resolveModuleName(
+        specifier,
+        containingFile,
+        compilerOptions,
+        compilerHost,
+        moduleResolutionCache,
+      ).resolvedModule?.resolvedFileName,
+  };
 }
