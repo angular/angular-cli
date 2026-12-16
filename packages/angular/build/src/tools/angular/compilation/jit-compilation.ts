@@ -13,7 +13,6 @@ import { profileSync } from '../../../utils/profiling';
 import { AngularHostOptions, createAngularCompilerHost } from '../angular-host';
 import { createJitResourceTransformer } from '../transformers/jit-resource-transformer';
 import { type AngularTransformOptions, transformAngularCode } from '../transformers/transform';
-import { createWorkerTransformer } from '../transformers/web-worker-transformer';
 import {
   type AngularCompilationResult,
   DiagnosticModes,
@@ -28,7 +27,7 @@ class JitCompilationState {
     public readonly typeScriptProgram: ts.EmitAndSemanticDiagnosticsBuilderProgram,
     public readonly constructorParametersDownlevelTransform: ts.TransformerFactory<ts.SourceFile>,
     public readonly replaceResourcesTransform: ts.TransformerFactory<ts.SourceFile>,
-    public readonly webWorkerTransform: ts.TransformerFactory<ts.SourceFile>,
+    public readonly processWebWorker: AngularHostOptions['processWebWorker'],
   ) {}
 }
 
@@ -87,7 +86,7 @@ export class JitCompilation extends TypeScriptCompilation {
       typeScriptProgram,
       constructorParametersDownlevelTransform(typeScriptProgram.getProgram()),
       createJitResourceTransformer(() => typeScriptProgram.getProgram().getTypeChecker()),
-      createWorkerTransformer(hostOptions.processWebWorker.bind(hostOptions)),
+      hostOptions.processWebWorker.bind(hostOptions),
     );
 
     const referencedFiles = [
@@ -127,18 +126,19 @@ export class JitCompilation extends TypeScriptCompilation {
       typeScriptProgram,
       constructorParametersDownlevelTransform,
       replaceResourcesTransform,
-      webWorkerTransform,
+      processWebWorker,
     } = this.#state;
     const compilerOptions = typeScriptProgram.getCompilerOptions();
     const buildInfoFilename = compilerOptions.tsBuildInfoFile ?? '.tsbuildinfo';
 
-    const postEmitTransformOptions: AngularTransformOptions | undefined = !this.browserOnlyBuild
-      ? {
-          isJavaScript: true,
-          sourcemap: !!compilerOptions.inlineSourceMap,
-          lazyRoutes: createLazyRoutesTransformOptions(compilerOptions, compilerHost),
-        }
-      : undefined;
+    const postEmitTransformOptions: AngularTransformOptions = {
+      isJavaScript: true,
+      sourcemap: !!compilerOptions.inlineSourceMap,
+      processWebWorker,
+      lazyRoutes: this.browserOnlyBuild
+        ? undefined
+        : createLazyRoutesTransformOptions(compilerOptions, compilerHost),
+    };
 
     const emittedFiles: EmitFileResult[] = [];
     const writeFileCallback: ts.WriteFileCallback = (filename, contents, _a, _b, sourceFiles) => {
@@ -152,18 +152,13 @@ export class JitCompilation extends TypeScriptCompilation {
       assert(sourceFiles?.length === 1, 'Invalid TypeScript program emit for ' + filename);
 
       const sourceFilename = sourceFiles[0].fileName;
-      const emittedContents =
-        !filename.endsWith('.map') && postEmitTransformOptions
-          ? transformAngularCode(sourceFilename, contents, postEmitTransformOptions)
-          : contents;
+      const emittedContents = filename.endsWith('.map')
+        ? contents
+        : transformAngularCode(sourceFilename, contents, postEmitTransformOptions);
       emittedFiles.push({ filename: sourceFilename, contents: emittedContents });
     };
     const transformers = {
-      before: [
-        replaceResourcesTransform,
-        constructorParametersDownlevelTransform,
-        webWorkerTransform,
-      ],
+      before: [replaceResourcesTransform, constructorParametersDownlevelTransform],
     };
 
     // TypeScript will loop until there are no more affected files in the program

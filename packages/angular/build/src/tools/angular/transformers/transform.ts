@@ -19,6 +19,11 @@ import {
   mightContainLazyRoutes,
 } from './lazy-routes-transformer';
 import type { AngularTransformContext } from './transform-utils';
+import {
+  type WebWorkerFileProcessor,
+  applyWebWorkerTransform,
+  mightContainWebWorker,
+} from './web-worker-transformer';
 
 export interface AngularTransformOptions {
   /** Whether `code` has already been transpiled to JavaScript (even if `filename` ends in `.ts`). */
@@ -29,6 +34,9 @@ export interface AngularTransformOptions {
 
   /** Options for the lazy-routes SSR metadata transformer. Omit to skip. */
   lazyRoutes?: LazyRoutesTransformOptions;
+
+  /** Callback for processing web worker entry points. Omit to skip. */
+  processWebWorker?: WebWorkerFileProcessor;
 }
 
 let localRequire: NodeRequire | undefined;
@@ -66,7 +74,8 @@ export function transformAngularCode(
   options: AngularTransformOptions,
 ): string {
   const checkLazyRoutes = !!options.lazyRoutes && mightContainLazyRoutes(code);
-  if (!checkLazyRoutes) {
+  const checkWebWorker = !!options.processWebWorker && mightContainWebWorker(code);
+  if (!checkLazyRoutes && !checkWebWorker) {
     return code;
   }
 
@@ -81,6 +90,10 @@ export function transformAngularCode(
   if (parseResult.errors.length > 0) {
     // Avoid editing a partially recovered AST; leave the code unchanged for downstream
     // tooling (e.g., esbuild) to report the syntax errors.
+    // NOTE: If the code is valid for TypeScript/esbuild but rejected by oxc, the enabled
+    // transforms are skipped silently. For web workers this means the worker is not bundled
+    // and the original URL is emitted, failing only at runtime.
+    // TODO: Report a warning (e.g., via `EmitFileResult`) when transforms are skipped here.
     return code;
   }
 
@@ -99,6 +112,9 @@ export function transformAngularCode(
 
   if (checkLazyRoutes && options.lazyRoutes) {
     applyLazyRoutesTransform(context, options.lazyRoutes);
+  }
+  if (checkWebWorker && options.processWebWorker) {
+    applyWebWorkerTransform(context, options.processWebWorker);
   }
 
   if (!source.hasChanged()) {
