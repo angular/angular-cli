@@ -57,73 +57,76 @@ export function createBadRequestResponse(
 }
 
 /**
- * Validates a request.
+ * Validates that a given URL has no backslash, ASCII control character or dot segment in its host
+ * or path, no fragment and no leading or trailing space, uses an HTTP(S) protocol, contains no
+ * credentials or disallowed hostname characters, and has an allowed hostname and port.
  *
- * @param request - The incoming `Request` object to validate.
- * @param allowedHosts - A set of allowed hostnames.
- * @param disableHostCheck - Whether to disable the host allowlist check.
- * @throws Error if any of the validated headers or the request URL contain invalid values.
- */
-export function validateRequest(
-  request: Request,
-  allowedHosts: ReadonlySet<string>,
-  disableHostCheck: boolean,
-): void {
-  const url = new URL(request.url);
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error(`URL with protocol "${url.protocol}" is not allowed.`);
-  }
-
-  const schemeDefaultPort = url.protocol === 'https:' ? '443' : '80';
-  const requestPort = disableHostCheck ? undefined : url.port || schemeDefaultPort;
-  const requestHostValidated = validateHeaders(
-    request,
-    allowedHosts,
-    disableHostCheck,
-    url,
-    requestPort,
-    schemeDefaultPort,
-  );
-  validateUrl(url, allowedHosts, disableHostCheck, requestPort, requestHostValidated);
-}
-
-/**
- * Validates that a given URL uses an HTTP(S) protocol, contains no credentials or disallowed
- * hostname characters, and has an allowed hostname and port.
- *
- * @param url - The URL object to validate.
+ * @param url - The URL to validate, as it was received.
  * @param allowedHosts - A set of allowed hostnames.
  * @param disableHostCheck - Whether to skip the allowed-hosts allowlist check.
- * @param port - The port to check, which defaults to the port of the URL or of its protocol.
- * @param hostValidated - Whether the hostname and port of the URL were already validated.
- * @throws Error if the protocol is not HTTP(S), credentials or disallowed characters are present,
- * or the hostname or port is not allowed.
+ * @returns The parsed URL.
+ * @throws Error if the URL contains a backslash, a control character, a dot segment, a fragment or
+ * a leading or trailing space, the protocol is not HTTP(S), credentials or disallowed characters
+ * are present, or the hostname or port is not allowed.
  */
 export function validateUrl(
-  url: URL,
+  url: string,
   allowedHosts: ReadonlySet<string>,
   disableHostCheck = false,
-  port = url.port || (url.protocol === 'https:' ? '443' : '80'),
-  hostValidated = false,
-): void {
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error(`URL with protocol "${url.protocol}" is not allowed.`);
+): URL {
+  // Checked before parsing, as the URL parser rewrites them.
+  if (hasBackslashOrDotSegment(url)) {
+    throw new Error('URL must not contain a backslash or a dot segment in its host or path.');
   }
 
-  if (url.username || url.password) {
+  const parsedUrl = new URL(url);
+  const { protocol, hostname } = parsedUrl;
+  if (protocol !== 'http:' && protocol !== 'https:') {
+    throw new Error(`URL with protocol "${protocol}" is not allowed.`);
+  }
+
+  if (parsedUrl.username || parsedUrl.password) {
     throw new Error('URL must not contain credentials.');
   }
 
-  if (!hostValidated) {
-    validateHost(
-      url.hostname,
-      url.hostname,
-      port,
-      allowedHosts,
-      disableHostCheck,
-      `URL with hostname "${url.hostname}"`,
-    );
-  }
+  validateHost(
+    hostname,
+    hostname,
+    parsedUrl.port || (protocol === 'https:' ? '443' : '80'),
+    allowedHosts,
+    disableHostCheck,
+    `URL with hostname "${hostname}"`,
+  );
+
+  return parsedUrl;
+}
+
+/**
+ * Matches a request path or URL that has no backslash, ASCII control character or dot segment
+ * (`.` or `..`, also spelled with `%2e`) before its query string, no `#`, and no leading or
+ * trailing space outside its query string. A segment cannot contain a `/`, so the match takes
+ * linear time.
+ */
+const VALID_URL_PATH_REGEX =
+  // eslint-disable-next-line no-control-regex, max-len
+  /^(?! )(?!(?:\.|%2e){1,2}(?:[/?]|$))[^?#/\\\x00-\x1f\x7f]*(?:\/(?!(?:\.|%2e){1,2}(?:[/?]|$))[^?#/\\\x00-\x1f\x7f]*)*(?:\?[^#]*$|(?<! )$)/i;
+
+/**
+ * Checks whether a request path or URL contains a backslash, an ASCII control character or a dot
+ * segment before its query string, a `#`, or a leading or trailing space outside its query string.
+ *
+ * In `http:` and `https:` URLs the URL parser treats such a backslash as a `/`, removes tabs,
+ * newlines and these spaces, resolves `.` and `..` segments, and ends the path at a `#`, so
+ * `/public\..\admin` and `/admin#/../public` become `/admin`, and `/admin//..` becomes `/admin/`,
+ * while a reverse proxy or a middleware may match another path. Browsers never send any of them,
+ * and a request target has no fragment (RFC 9112 §3.2).
+ *
+ * @param url - The request path or URL to check.
+ * @returns `true` if a backslash, a control character or a dot segment appears before the first
+ * `?`, or the value has a `#` or such a leading or trailing space, otherwise `false`.
+ */
+export function hasBackslashOrDotSegment(url: string): boolean {
+  return !VALID_URL_PATH_REGEX.test(url);
 }
 
 /**
@@ -210,11 +213,9 @@ function validateHost(
  * @param headerValue - The value of the header to validate.
  * @param allowedHosts - A set of allowed hostnames.
  * @param disableHostCheck - Whether to skip the allowed-hosts allowlist check (syntax is still validated).
- * @param requestUrl - The URL of the request.
+ * @param requestUrl - The URL of the request, which is already validated.
  * @param requestPort - The port of the request URL, used if the value has its hostname and no port.
  * @param schemeDefaultPort - The default port of the request protocol, used for other values without a port.
- * @param requestHostValidated - Whether the hostname and port of the request URL were already validated.
- * @returns Whether the hostname and port of the request URL are validated.
  * @throws Error if the header value is invalid or the hostname or port is not allowed.
  */
 function verifyHostAllowed(
@@ -223,23 +224,12 @@ function verifyHostAllowed(
   allowedHosts: ReadonlySet<string>,
   disableHostCheck: boolean,
   requestUrl: URL,
-  requestPort: string | undefined,
+  requestPort: string,
   schemeDefaultPort: string,
-  requestHostValidated: boolean,
-): boolean {
+): void {
   if (headerValue === requestUrl.host || headerValue === requestUrl.hostname) {
-    if (!requestHostValidated) {
-      validateHost(
-        headerValue,
-        requestUrl.hostname,
-        requestPort,
-        allowedHosts,
-        disableHostCheck,
-        `Header "${headerName}" with value "${headerValue}"`,
-      );
-    }
-
-    return true;
+    // The hostname and port of the request URL are already validated.
+    return;
   }
 
   const rawUrl = `http://${headerValue}`;
@@ -257,7 +247,7 @@ function verifyHostAllowed(
       `Header "${headerName}" with value "${headerValue}"`,
     );
 
-    return requestHostValidated;
+    return;
   }
 
   const parsed = URL.parse(rawUrl);
@@ -280,37 +270,31 @@ function verifyHostAllowed(
     false,
     `Header "${headerName}" with value "${headerValue}"`,
   );
-
-  return requestHostValidated;
 }
 
 /**
  * Validates the headers of an incoming request.
  *
  * @param request - The incoming `Request` object containing the headers to validate.
+ * @param requestUrl - The URL of the request, as returned by `validateUrl`.
  * @param allowedHosts - A set of allowed hostnames.
  * @param disableHostCheck - Whether to disable the host allowlist check.
- * @param requestUrl - The URL of the request.
- * @param requestPort - The port of the request URL.
- * @param schemeDefaultPort - The default port of the request protocol.
- * @returns Whether a header validated the hostname and port of the request URL.
  * @throws Error if any of the validated headers contain invalid values.
  */
-function validateHeaders(
+export function validateHeaders(
   request: Request,
+  requestUrl: URL,
   allowedHosts: ReadonlySet<string>,
   disableHostCheck: boolean,
-  requestUrl: URL,
-  requestPort: string | undefined,
-  schemeDefaultPort: string,
-): boolean {
+): void {
   const headers = request.headers;
-  let requestHostValidated = false;
+  const schemeDefaultPort = requestUrl.protocol === 'https:' ? '443' : '80';
+  const requestPort = requestUrl.port || schemeDefaultPort;
 
   // `Host` is a single-value header (RFC 9110 §7.2) and must not be comma-split.
   const hostHeader = headers.get('host')?.trim();
   if (hostHeader !== undefined) {
-    requestHostValidated = verifyHostAllowed(
+    verifyHostAllowed(
       'host',
       hostHeader,
       allowedHosts,
@@ -318,13 +302,12 @@ function validateHeaders(
       requestUrl,
       requestPort,
       schemeDefaultPort,
-      requestHostValidated,
     );
   }
 
   const xForwardedHost = getFirstHeaderValue(headers.get('x-forwarded-host'));
   if (xForwardedHost !== undefined) {
-    requestHostValidated = verifyHostAllowed(
+    verifyHostAllowed(
       'x-forwarded-host',
       xForwardedHost,
       allowedHosts,
@@ -332,7 +315,6 @@ function validateHeaders(
       requestUrl,
       requestPort,
       schemeDefaultPort,
-      requestHostValidated,
     );
   }
 
@@ -340,7 +322,7 @@ function validateHeaders(
   if (forwarded) {
     const forwardedParams = parseForwardedHeader(forwarded);
     if (forwardedParams.host !== undefined) {
-      requestHostValidated = verifyHostAllowed(
+      verifyHostAllowed(
         'Forwarded "host"',
         forwardedParams.host,
         allowedHosts,
@@ -348,7 +330,6 @@ function validateHeaders(
         requestUrl,
         requestPort,
         schemeDefaultPort,
-        requestHostValidated,
       );
     }
     if (forwardedParams.proto !== undefined && !VALID_PROTO_REGEX.test(forwardedParams.proto)) {
@@ -373,6 +354,4 @@ function validateHeaders(
         'only alphanumeric characters, hyphens, and underscores, separated by single slashes.',
     );
   }
-
-  return requestHostValidated;
 }
