@@ -1,3 +1,25 @@
+<a name="22.3.2"></a>
+
+# 22.3.2 (2026-12-16)
+
+### @angular/build
+
+| Commit                                                                                               | Type | Description                                          |
+| ---------------------------------------------------------------------------------------------------- | ---- | ---------------------------------------------------- |
+| [8fd6b36f7c](https://github.com/angular/angular-cli/commit/8fd6b36f7c805ead1969380cbc63d98c4974f472) | fix  | apply build conditions to dev server prebundling     |
+| [ab60e44ae9](https://github.com/angular/angular-cli/commit/ab60e44ae98a824f4ada7e9662433bdf0c3d3108) | fix  | apply build conditions to the Karma unit-test runner |
+| [2599b15503](https://github.com/angular/angular-cli/commit/2599b155037e8eed90add274defbb25e3acc143b) | fix  | apply build conditions to the Vitest runner          |
+
+### @angular/ssr
+
+| Commit                                                                                               | Type | Description                                                          |
+| ---------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------------------------- |
+| [2a4ff22a43](https://github.com/angular/angular-cli/commit/2a4ff22a43521d88abab424b1cb10e9cc776c518) | fix  | compare the whole language subtag when matching the preferred locale |
+| [f7c674d7a0](https://github.com/angular/angular-cli/commit/f7c674d7a0ad12196c0acb50d484b2f19c71aa99) | fix  | reject backslashes and dot segments in request paths                 |
+| [1ff61147b2](https://github.com/angular/angular-cli/commit/1ff61147b2ceeecd44783336980a795cde14dd49) | fix  | support ports in `allowedHosts`                                      |
+
+<!-- CHANGELOG SPLIT MARKER -->
+
 <a name="22.3.1"></a>
 
 # 22.3.1 (2026-12-09)
