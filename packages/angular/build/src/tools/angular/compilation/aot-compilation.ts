@@ -8,7 +8,7 @@
 
 import type * as ng from '@angular/compiler-cli';
 import assert from 'node:assert';
-import { normalize, relative } from 'node:path';
+import { basename, normalize, relative } from 'node:path';
 import ts from 'typescript';
 import { useTypeChecking } from '../../../utils/environment-options';
 import { profileAsync, profileSync } from '../../../utils/profiling';
@@ -27,6 +27,10 @@ import {
 } from './angular-compilation';
 import type { CompilerOptionOverrides } from './compiler-options';
 import { collectHmrCandidates } from './hmr-candidates';
+import {
+  type LibraryImportValidationOptions,
+  collectNonRelativeInternalImportDiagnostics,
+} from './library-imports';
 import { TypeScriptCompilation } from './typescript-compilation';
 import { printSourceFileWithMap } from './typescript-printer';
 
@@ -84,6 +88,7 @@ class AngularCompilationState {
     public readonly filesWithoutDtsSignature = new Set<string>(),
     public readonly useFallbackRootNames = false,
     public readonly emittedDtsSourceFiles = new WeakSet<ts.SourceFile>(),
+    public readonly libraryImportValidation?: LibraryImportValidationOptions,
   ) {}
 
   get angularCompiler() {
@@ -143,8 +148,11 @@ export class AotCompilation extends TypeScriptCompilation {
 
       if (this.#state && hostOptions.modifiedFiles.size > 0) {
         for (const modifiedFile of hostOptions.modifiedFiles) {
-          // Clear package.json cache if a node modules file was modified
-          if (!clearPackageJsonCache && modifiedFile.includes('node_modules')) {
+          // Clear package.json cache if a node_modules file or package.json was modified
+          if (
+            !clearPackageJsonCache &&
+            (modifiedFile.includes('node_modules') || basename(modifiedFile) === 'package.json')
+          ) {
             clearPackageJsonCache = true;
             packageJsonCache?.clear();
           }
@@ -383,6 +391,14 @@ export class AotCompilation extends TypeScriptCompilation {
       filesWithoutDtsSignature,
       useFallbackRootNames,
       this.#state?.emittedDtsSourceFiles,
+      buildType === 'library' && compilerOptionOverrides?.libraryImportValidation
+        ? {
+            projectRoot: compilerOptionOverrides.libraryImportValidation.projectRoot,
+            allowedSpecifiers: new Set(
+              compilerOptionOverrides.libraryImportValidation.allowedSpecifiers,
+            ),
+          }
+        : undefined,
     );
 
     return {
@@ -400,8 +416,10 @@ export class AotCompilation extends TypeScriptCompilation {
     const {
       affectedFiles,
       angularCompiler,
+      compilerHost,
       declarationDiagnostics,
       diagnosticCache,
+      libraryImportValidation,
       templateDiagnosticsOptimization,
       typeScriptProgram,
     } = this.#state;
@@ -420,10 +438,22 @@ export class AotCompilation extends TypeScriptCompilation {
         yield* typeScriptProgram.getGlobalDiagnostics();
       }
 
+      const compilerOptions = typeScriptProgram.getCompilerOptions();
+
       // Collect source file specific diagnostics
       for (const sourceFile of typeScriptProgram.getSourceFiles()) {
         if (angularCompiler.ignoreForDiagnostics.has(sourceFile)) {
           continue;
+        }
+
+        if (libraryImportValidation && (syntactic || semantic)) {
+          yield* collectNonRelativeInternalImportDiagnostics(
+            ts,
+            sourceFile,
+            compilerOptions,
+            compilerHost,
+            libraryImportValidation,
+          );
         }
 
         if (syntactic) {

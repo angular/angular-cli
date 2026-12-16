@@ -25,6 +25,34 @@ import { isDeclarationFile, isDeclarationSourceMapFile } from './utils';
 const EMITTED_EXTENSIONS = ['.js', '.mjs', '.cjs', '.d.ts', '.d.mts', '.d.cts'];
 
 /**
+ * Collects bare module specifiers explicitly permitted to resolve inside the library
+ * (compiled entry point names, `package.json`, and literal non-wildcard `exports` subpaths).
+ */
+function collectAllowedLibrarySpecifiers(options: NormalizedLibraryOptions): string[] {
+  const allowed = new Set<string>([`${options.packageName}/package.json`]);
+
+  for (const ep of options.entryPoints.values()) {
+    allowed.add(ep.displayName);
+  }
+
+  const rawExports = options.packageJson.exports;
+  if (rawExports && typeof rawExports === 'object' && !Array.isArray(rawExports)) {
+    for (const [key, value] of Object.entries(rawExports)) {
+      if (value === null || !key.startsWith('./') || key.includes('*')) {
+        continue;
+      }
+
+      const subpath = toPosixPath(key).slice(2).replace(/\/+$/, '');
+      if (subpath) {
+        allowed.add(`${options.packageName}/${subpath}`);
+      }
+    }
+  }
+
+  return [...allowed];
+}
+
+/**
  * Compiles all library entry points in a single TypeScript and Angular compilation pass.
  *
  * @param options The normalized library builder options with POSIX paths.
@@ -150,6 +178,10 @@ export async function compileLibrary(
         declarationMap,
         compilationMode,
         paths: entryPathsMap,
+        libraryImportValidation: {
+          projectRoot: options.projectRoot,
+          allowedSpecifiers: collectAllowedLibrarySpecifiers(options),
+        },
         cachePath: cacheOptions.enabled ? cacheOptions.path : undefined,
       },
       'library',

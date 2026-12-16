@@ -758,6 +758,46 @@ describe('entry-points pipeline', () => {
         updateWatchedEntryPoints({} as PackageJsonData, options, buildState),
       ).toThrowError(/must contain a 'name'/);
     });
+
+    it('should mark entry points as changed when package.json imports field changes', () => {
+      const initialPackageJson: PackageJsonData = {
+        name: packageName,
+        exports: {
+          '.': './src/public-api.ts',
+        },
+      };
+      const initialEntryPoints = normalizeEntryPoints(
+        initialPackageJson.exports,
+        projectRoot,
+        packageJsonPath,
+        packageName,
+      );
+
+      const options = {
+        entryPoints: initialEntryPoints,
+        projectRoot,
+        packageName,
+        packageJson: initialPackageJson,
+        packageJsonPath,
+        tsConfigPath,
+        assets: [],
+      } as unknown as NormalizedLibraryOptions;
+
+      const buildState = new BuilderState(options);
+
+      updateWatchedEntryPoints(
+        {
+          ...initialPackageJson,
+          imports: {
+            '#src/*': './src/*.ts',
+          },
+        },
+        options,
+        buildState,
+      );
+
+      expect(buildState.hasEntryPointsChanges).toBeTrue();
+    });
   });
 
   describe('collectEntryPointsToBundle', () => {

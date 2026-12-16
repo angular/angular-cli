@@ -73,22 +73,27 @@ export function convertTypeScriptDiagnostic(
   typescript: typeof ts,
   diagnostic: ts.Diagnostic,
 ): PartialMessage {
-  let codePrefix = 'TS';
-  let code = `${diagnostic.code}`;
+  let textPrefix: string | undefined;
+  if (diagnostic.code !== 0 || diagnostic.source !== 'angular-cli') {
+    let codePrefix = 'TS';
+    let code = `${diagnostic.code}`;
 
-  // Custom ngtsc diagnostics are prefixed with -99 which isn't a valid TypeScript diagnostic code.
-  // Strip it and mark the diagnostic as coming from Angular. Note that we can't rely on
-  // `diagnostic.source`, because it isn't always produced. This is identical to:
-  // https://github.com/angular/angular/blob/main/packages/compiler-cli/src/ngtsc/diagnostics/src/util.ts
-  if (code.startsWith('-99')) {
-    codePrefix = 'NG';
-    code = code.slice(3);
+    // Custom ngtsc diagnostics are prefixed with -99 which isn't a valid TypeScript diagnostic code.
+    // Strip it and mark the diagnostic as coming from Angular. Note that we can't rely on
+    // `diagnostic.source`, because it isn't always produced. This is identical to:
+    // https://github.com/angular/angular/blob/main/packages/compiler-cli/src/ngtsc/diagnostics/src/util.ts
+    if (code.startsWith('-99')) {
+      codePrefix = 'NG';
+      code = code.slice(3);
+    }
+
+    textPrefix = `${codePrefix}${code}: `;
   }
 
   const message: PartialMessage = convertTypeScriptDiagnosticInfo(
     typescript,
     diagnostic,
-    `${codePrefix}${code}: `,
+    textPrefix,
   );
 
   if (diagnostic.relatedInformation?.length) {
