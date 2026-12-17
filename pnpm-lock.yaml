@@ -530,8 +530,8 @@ importers:
         specifier: 3.3.1
         version: 3.3.1
       listr2:
-        specifier: 11.4.1
-        version: 11.4.1
+        specifier: 12.1.0
+        version: 12.1.0
       magic-string:
         specifier: 1.5.0
         version: 1.5.0
@@ -638,7 +638,7 @@ importers:
         version: 10.0.0(@types/node@22.20.8)
       '@listr2/prompt-adapter-inquirer':
         specifier: 4.3.4
-        version: 4.3.4(@inquirer/prompts@10.0.0(@types/node@22.20.8))(@types/node@22.20.8)(listr2@11.4.1)
+        version: 4.3.4(@inquirer/prompts@10.0.0(@types/node@22.20.8))(@types/node@22.20.8)(listr2@12.1.0)
       '@modelcontextprotocol/server':
         specifier: 2.5.0
         version: 2.5.0
@@ -649,8 +649,8 @@ importers:
         specifier: 3.3.1
         version: 3.3.1
       listr2:
-        specifier: 11.4.1
-        version: 11.4.1
+        specifier: 12.1.0
+        version: 12.1.0
       npm-package-arg:
         specifier: 14.0.0
         version: 14.0.0
@@ -4347,10 +4347,6 @@ packages:
     resolution: {integrity: sha512-/6w/C21Pm1A7aZitlI5Ni/2J6FFQN8i1Cvz3kHABAAbw93v/NlvKdVOqz7CCWz/3iv/JplRSEEZ83XION15ovw==}
     engines: {node: '>=6'}
 
-  ansi-escapes@7.3.0:
-    resolution: {integrity: sha512-BvU8nYgGQBxcmMuEeUEmNTvrMVjJNSH7RgW24vXexN4Ven6qCvy4TntnvlnwnMLTVlcRQQdbRY8NKnaIoeWDNg==}
-    engines: {node: '>=18'}
-
   ansi-regex@5.0.1:
     resolution: {integrity: sha512-quJQXlTSUGL2LH9SUXo8VwsY4soanhgo6LNSm84E1LBcE8s3O0wpdiRzyR9z/ZZJMlMWv37qOOb9pdJlMUEKFQ==}
     engines: {node: '>=8'}
@@ -5233,10 +5229,6 @@ packages:
     engines: {node: '>=4'}
     hasBin: true
 
-  environment@1.1.0:
-    resolution: {integrity: sha512-xUtoPkMggbz0MPyPiIWr1Kp4aeWJjDZ6SMvURhimjdZgsRuDplF5/s9hcgGhyXMhs+6vpnuoiZ2kFiu3FMnS8Q==}
-    engines: {node: '>=18'}
-
   errno@0.1.8:
     resolution: {integrity: sha512-dJ6oBr5SQ1VSd9qkk7ByRgb/1SH4JZjCHSW/mr63/QcXO9zLVxvJ6Oy13nio03rxpSnVDDjFor75SjVeZWPW/A==}
     hasBin: true
@@ -6029,10 +6021,6 @@ packages:
     resolution: {integrity: sha512-zymm5+u+sCsSWyD9qNaejV3DFvhCKclKdizYaJUuHA83RLjb7nSuGnddCHGv0hk+KY7BMAlsWeK4Ueg6EV6XQg==}
     engines: {node: '>=8'}
 
-  is-fullwidth-code-point@5.1.0:
-    resolution: {integrity: sha512-5XHYaSyiqADb4RnZ1Bdad6cPp8Toise4TzEjcOYDHZkTCbKgiUl7WTUCpNWHuxmDt91wnsZBc9xinNzopv3JMQ==}
-    engines: {node: '>=18'}
-
   is-generator-function@1.1.2:
     resolution: {integrity: sha512-upqt1SkGkODW9tsGNG5mtXTXtECizwtS2kA161M+gJPc1xdb/Ax629af6YrTwcOeQHbewrPNlE5Dx7kzvXTizA==}
     engines: {node: '>= 0.4'}
@@ -6491,9 +6479,9 @@ packages:
   lines-and-columns@1.2.4:
     resolution: {integrity: sha512-7ylylesZQ/PV29jhEDl3Ufjo6ZX7gCqJr5F7PKrqc93v7fzSymt1BpwEU8nAUXs8qzzvqhbjhK5QZg6Mt/HkBg==}
 
-  listr2@11.4.1:
-    resolution: {integrity: sha512-Mc8GEdPxl6b7bxFNwUJPOuGlrLSbnudPqF6F2EkgNr9dZQWezIrCfwywoGhy4eIdQvfJgbT7/rITN9S7uX89gQ==}
-    engines: {node: '>=22.13.0'}
+  listr2@12.1.0:
+    resolution: {integrity: sha512-LuRHHFs8CxYqyiKtCno5sbKnYptxXcZ0InsEXNMilsjsV8zt4l4RCHBgmUtwqFxjHxfOFCEm/gvOaU30CjxO5Q==}
+    engines: {node: ^22.24.0 || ^24.24.0 || >=26.15.0}
 
   lmdb@3.5.12:
     resolution: {integrity: sha512-gACYSTzEzXK+8xWM8pa9Dxp7caSY5F7xfBj+Tyt4sw6yuXv1LPQhQOVeyQlIPF29/iNzgWAWivf+1cCCTYEUXA==}
@@ -6553,10 +6541,6 @@ packages:
   log-symbols@7.0.1:
     resolution: {integrity: sha512-ja1E3yCr9i/0hmBVaM0bfwDjnGy8I/s6PP4DFp+yP+a+mrHO4Rm7DtmnqROTUkHIkqffC84YY7AeqX6oFk0WFg==}
     engines: {node: '>=18'}
-
-  log-update@8.0.0:
-    resolution: {integrity: sha512-lddSgOt3bPASrylL54ZSpy8nBHns+vBVSoILlVOx+dei300pnLRN958rj/EdlVLKuWlSESU3qdnDZdAI7FXYGg==}
-    engines: {node: '>=22'}
 
   log4js@6.9.1:
     resolution: {integrity: sha512-1somDdy9sChrr9/f4UlzhdaGfDR2c/SaD2a4T7qEkG4jTS57/B3qmnjLYePwQ8cqWnUHZI0iAKxMBpCZICiZ2g==}
@@ -7878,10 +7862,6 @@ packages:
 
   slice-ansi@10.0.1:
     resolution: {integrity: sha512-CJKEH3zwVX4bOnE+bFbmh+JK/YMT9VAazqBsVBTesnYKXlNtz6oVmrhNp1jHrxHzscuUkWiKZpzNzFraZcrorg==}
-    engines: {node: '>=22'}
-
-  slice-ansi@9.0.1:
-    resolution: {integrity: sha512-aBY19bn/XA+hKOKX0qL7Z0UfdBsbQvc9hn993U8ALUjzxCvDcuZqLoRXjGJrUARWAlwMnsRVD9sw2AFNOYvalA==}
     engines: {node: '>=22'}
 
   socket.io-adapter@2.5.9:
@@ -10763,11 +10743,11 @@ snapshots:
 
   '@leichtgewicht/ip-codec@2.0.5': {}
 
-  '@listr2/prompt-adapter-inquirer@4.3.4(@inquirer/prompts@10.0.0(@types/node@22.20.8))(@types/node@22.20.8)(listr2@11.4.1)':
+  '@listr2/prompt-adapter-inquirer@4.3.4(@inquirer/prompts@10.0.0(@types/node@22.20.8))(@types/node@22.20.8)(listr2@12.1.0)':
     dependencies:
       '@inquirer/prompts': 10.0.0(@types/node@22.20.8)
       '@inquirer/type': 4.3.2(@types/node@22.20.8)
-      listr2: 11.4.1
+      listr2: 12.1.0
     transitivePeerDependencies:
       - '@types/node'
 
@@ -12277,10 +12257,6 @@ snapshots:
 
   ansi-colors@4.1.3: {}
 
-  ansi-escapes@7.3.0:
-    dependencies:
-      environment: 1.1.0
-
   ansi-regex@5.0.1: {}
 
   ansi-regex@6.6.0: {}
@@ -13202,8 +13178,6 @@ snapshots:
   env-paths@2.2.1: {}
 
   envinfo@7.21.0: {}
-
-  environment@1.1.0: {}
 
   errno@0.1.8:
     dependencies:
@@ -14307,10 +14281,6 @@ snapshots:
 
   is-fullwidth-code-point@3.0.0: {}
 
-  is-fullwidth-code-point@5.1.0:
-    dependencies:
-      get-east-asian-width: 1.7.0
-
   is-generator-function@1.1.2:
     dependencies:
       call-bound: 1.0.4
@@ -14783,10 +14753,10 @@ snapshots:
 
   lines-and-columns@1.2.4: {}
 
-  listr2@11.4.1:
+  listr2@12.1.0:
     dependencies:
       cli-truncate: 6.2.0
-      log-update: 8.0.0
+      signal-exit: 4.1.0
       wrap-ansi: 10.0.2
 
   lmdb@3.5.12:
@@ -14852,15 +14822,6 @@ snapshots:
     dependencies:
       is-unicode-supported: 2.1.0
       yoctocolors: 2.2.0
-
-  log-update@8.0.0:
-    dependencies:
-      ansi-escapes: 7.3.0
-      cli-cursor: 5.0.0
-      slice-ansi: 9.0.1
-      string-width: 8.3.0
-      strip-ansi: 7.2.0
-      wrap-ansi: 10.0.2
 
   log4js@6.9.1(supports-color@11.0.0):
     dependencies:
@@ -16260,11 +16221,6 @@ snapshots:
     dependencies:
       ansi-styles: 7.0.0
       string-width: 8.3.0
-
-  slice-ansi@9.0.1:
-    dependencies:
-      ansi-styles: 6.2.3
-      is-fullwidth-code-point: 5.1.0
 
   socket.io-adapter@2.5.9(bufferutil@4.2.0)(supports-color@11.0.0)(utf-8-validate@6.1.0):
     dependencies:
