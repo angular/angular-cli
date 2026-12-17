@@ -982,8 +982,13 @@ export async function resolveUserUpdatePlan(
       let lastGroupSize;
       do {
         lastGroupSize = packages.size;
-        for (const name of Array.from(packages.keys())) {
-          const metadata = await getOrFetchPackageMetadata(name);
+        const metadataEntries = await Promise.all(
+          Array.from(
+            packages.keys(),
+            async (name) => [name, await getOrFetchPackageMetadata(name)] as const,
+          ),
+        );
+        for (const [name, metadata] of metadataEntries) {
           const spec = packages.get(name);
           if (metadata && spec) {
             const resolvedVersion = await resolvePackageVersion(

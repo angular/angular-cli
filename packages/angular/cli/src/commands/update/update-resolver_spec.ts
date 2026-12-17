@@ -408,6 +408,46 @@ describe('UpdateResolver', () => {
     expect(plan.packagesToUpdate.get('@angular-devkit-tests/update-package-group-2')).toBe('2.0.0');
   });
 
+  it('fetches registry metadata of the requested packages concurrently', async () => {
+    createMockWorkspace(
+      {
+        name: 'blah',
+        dependencies: {
+          '@angular-devkit-tests/update-base': '1.0.0',
+          '@types/web': '0.0.99',
+        },
+      },
+      {
+        '@angular-devkit-tests/update-base': { version: '1.0.0' },
+        '@types/web': { version: '0.0.99' },
+      },
+    );
+
+    const packageManager = createMockPackageManager();
+    let pending = 0;
+    let maxPending = 0;
+    packageManager.getRegistryMetadata = async (packageName: string) => {
+      maxPending = Math.max(maxPending, ++pending);
+      await Promise.resolve();
+      pending--;
+
+      return MOCK_REGISTRY[packageName]?.metadata ?? null;
+    };
+
+    const plan = await resolveUserUpdatePlan(
+      {
+        packages: ['@angular-devkit-tests/update-base', '@types/web'],
+        workspaceRoot: tempRoot,
+      },
+      packageManager,
+      logger,
+    );
+
+    expect(maxPending).toBe(2);
+    expect(plan.packagesToUpdate.get('@angular-devkit-tests/update-base')).toBe('1.1.0');
+    expect(plan.packagesToUpdate.get('@types/web')).toBe('0.0.100');
+  });
+
   it('does not remove newline at the end of package.json', async () => {
     const newline = '\n';
     const packageJsonContent = `{
