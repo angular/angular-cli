@@ -1,3 +1,16 @@
+<a name="21.2.34"></a>
+
+# 21.2.34 (2026-12-17)
+
+### @angular/ssr
+
+| Commit                                                                                               | Type | Description                                          |
+| ---------------------------------------------------------------------------------------------------- | ---- | ---------------------------------------------------- |
+| [5763a62dd6](https://github.com/angular/angular-cli/commit/5763a62dd67d311b28040d04c74e17301c6222fa) | fix  | log errors thrown while destroying the platform      |
+| [fa09f3e035](https://github.com/angular/angular-cli/commit/fa09f3e035a6662a2267bbe8435d136650432616) | fix  | reject backslashes and dot segments in request paths |
+
+<!-- CHANGELOG SPLIT MARKER -->
+
 <a name="22.3.2"></a>
 
 # 22.3.2 (2026-12-16)
