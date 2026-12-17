@@ -33,7 +33,7 @@
     "source-map": "0.8.0"
   },
   "devDependencies": {
-    "chokidar": "6.0.0"
+    "chokidar": "6.0.1"
   },
   "peerDependencies": {
     "chokidar": "^6.0.0"

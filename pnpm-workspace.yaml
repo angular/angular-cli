@@ -21,7 +21,6 @@ minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
   - '@angular-devkit/*'
   - '@angular/*'
-  - '@ngtools/webpack'
   - '@schematics/*'
   - 'ng-packagr'
 overrides:
