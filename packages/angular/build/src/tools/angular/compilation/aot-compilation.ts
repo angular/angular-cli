@@ -17,7 +17,6 @@ import {
   createAngularCompilerHost,
   ensureSourceFileVersions,
 } from '../angular-host';
-import { replaceBootstrap } from '../transformers/jit-bootstrap-transformer';
 import { type AngularTransformOptions, transformAngularCode } from '../transformers/transform';
 import {
   type AngularCompilationResult,
@@ -534,6 +533,7 @@ export class AotCompilation extends TypeScriptCompilation {
       ? {
           isJavaScript: useTypeScriptTranspilation,
           sourcemap: !!compilerOptions.inlineSourceMap,
+          replaceBootstrap: true,
           processWebWorker,
           lazyRoutes: this.browserOnlyBuild
             ? undefined
@@ -574,12 +574,7 @@ export class AotCompilation extends TypeScriptCompilation {
       emittedFiles.set(targetFilename, { filename: targetFilename, contents: emittedContents });
     };
     const transformers = angularCompiler.prepareEmit().transformers;
-    if (!emitDeclarations) {
-      transformers.before ??= [];
-      transformers.before.push(
-        replaceBootstrap(() => typeScriptProgram.getProgram().getTypeChecker()),
-      );
-    } else if (transformers.before?.length && transformers.afterDeclarations?.length) {
+    if (emitDeclarations && transformers.before?.length && transformers.afterDeclarations?.length) {
       ensurePreDeclarationTransformers(transformers);
     }
 
