@@ -8,7 +8,7 @@
 
 import type { Node, Program } from '@oxc-project/types';
 import type { MagicString } from 'magic-string';
-import type { EcmaScriptModule, Visitor } from 'oxc-parser';
+import type { EcmaScriptModule, Visitor, visitorKeys } from 'oxc-parser';
 
 /**
  * Shared per-file state passed to individual Oxc + MagicString Angular transformers.
@@ -18,6 +18,7 @@ export interface AngularTransformContext {
   readonly code: string;
   readonly source: MagicString;
   readonly Visitor: typeof Visitor;
+  readonly visitorKeys: typeof visitorKeys;
   getModule(): EcmaScriptModule;
   getProgram(): Program;
 }
@@ -42,4 +43,20 @@ export function getStringLiteralValue(node: Node | null | undefined): string | u
   }
 
   return undefined;
+}
+
+/**
+ * Prepends `statement` to the top of `source`, placing it after a leading shebang line if present.
+ */
+export function prependStatement(code: string, source: MagicString, statement: string): void {
+  if (code.startsWith('#!')) {
+    const newlineIndex = code.indexOf('\n');
+    if (newlineIndex === -1) {
+      source.append(`\n${statement}`);
+    } else {
+      source.prependLeft(newlineIndex + 1, statement);
+    }
+  } else {
+    source.prepend(statement);
+  }
 }

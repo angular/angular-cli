@@ -13,6 +13,7 @@ import { createRequire } from 'node:module';
 import { basename } from 'node:path';
 import type { EcmaScriptModule } from 'oxc-parser';
 import { loadInputSourceMap, removeSourceMappingURL } from '../../../utils/source-map';
+import { applyJitBootstrapTransform, mightContainJitBootstrap } from './jit-bootstrap-transformer';
 import {
   type LazyRoutesTransformOptions,
   applyLazyRoutesTransform,
@@ -31,6 +32,9 @@ export interface AngularTransformOptions {
 
   /** Whether to emit or remap an inline base64 sourcemap when edits are made. */
   sourcemap?: boolean;
+
+  /** Whether to replace `platformBrowserDynamic` calls with `platformBrowser` for AOT. */
+  replaceBootstrap?: boolean;
 
   /** Options for the lazy-routes SSR metadata transformer. Omit to skip. */
   lazyRoutes?: LazyRoutesTransformOptions;
@@ -73,16 +77,17 @@ export function transformAngularCode(
   code: string,
   options: AngularTransformOptions,
 ): string {
+  const checkBootstrap = !!options.replaceBootstrap && mightContainJitBootstrap(code);
   const checkLazyRoutes = !!options.lazyRoutes && mightContainLazyRoutes(code);
   const checkWebWorker = !!options.processWebWorker && mightContainWebWorker(code);
-  if (!checkLazyRoutes && !checkWebWorker) {
+  if (!checkBootstrap && !checkLazyRoutes && !checkWebWorker) {
     return code;
   }
 
   const inputSourceMap = options.sourcemap ? loadInputSourceMap(filename, code) : undefined;
   const strippedCode = removeSourceMappingURL(code);
 
-  const { parseSync, Visitor } = getOxcParser();
+  const { parseSync, Visitor, visitorKeys } = getOxcParser();
   const parseResult = parseSync(filename, strippedCode, {
     lang: options.isJavaScript ? 'js' : undefined,
     sourceType: 'unambiguous',
@@ -106,10 +111,14 @@ export function transformAngularCode(
     code: strippedCode,
     source,
     Visitor,
+    visitorKeys,
     getModule: () => (moduleInfo ??= parseResult.module),
     getProgram: () => (program ??= parseResult.program),
   };
 
+  if (checkBootstrap) {
+    applyJitBootstrapTransform(context);
+  }
   if (checkLazyRoutes && options.lazyRoutes) {
     applyLazyRoutesTransform(context, options.lazyRoutes);
   }
