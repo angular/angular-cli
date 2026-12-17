@@ -18,7 +18,7 @@ describe('webWorkerTransformer', () => {
     options?: Partial<AngularTransformOptions> & {
       filename?: string;
     },
-  ): string => {
+  ): Promise<string> => {
     const {
       filename = defaultFilename,
       processWebWorker = (file: string) => (file === './app.worker' ? 'worker-ABCD1234.js' : file),
@@ -47,9 +47,9 @@ describe('webWorkerTransformer', () => {
     };
   };
 
-  it('rewrites Worker URL and appends default module options when omitted', () => {
+  it('rewrites Worker URL and appends default module options when omitted', async () => {
     const source = `const worker = new Worker(new URL('./app.worker', import.meta.url));`;
-    const result = transformSource(source);
+    const result = await transformSource(source);
 
     expect(result).toBe(
       `const worker = new Worker(new URL("worker-ABCD1234.js", import.meta.url), { type: "module" });`,
@@ -57,9 +57,9 @@ describe('webWorkerTransformer', () => {
     expect(parseSync(defaultFilename, result).errors).toEqual([]);
   });
 
-  it('rewrites SharedWorker URL and appends default module options when omitted', () => {
+  it('rewrites SharedWorker URL and appends default module options when omitted', async () => {
     const source = `const worker = new SharedWorker(new URL('./app.worker', import.meta.url));`;
-    const result = transformSource(source);
+    const result = await transformSource(source);
 
     expect(result).toBe(
       `const worker = new SharedWorker(new URL("worker-ABCD1234.js", import.meta.url), { type: "module" });`,
@@ -67,9 +67,9 @@ describe('webWorkerTransformer', () => {
     expect(parseSync(defaultFilename, result).errors).toEqual([]);
   });
 
-  it('preserves existing second options argument', () => {
+  it('preserves existing second options argument', async () => {
     const source = `const worker = new Worker(new URL('./app.worker', import.meta.url), { type: 'module', name: 'bg' });`;
-    const result = transformSource(source);
+    const result = await transformSource(source);
 
     expect(result).toBe(
       `const worker = new Worker(new URL("worker-ABCD1234.js", import.meta.url), { type: 'module', name: 'bg' });`,
@@ -77,7 +77,7 @@ describe('webWorkerTransformer', () => {
     expect(parseSync(defaultFilename, result).errors).toEqual([]);
   });
 
-  it('produces valid syntax with trailing commas and end-of-line comments on 1-arg calls', () => {
+  it('produces valid syntax with trailing commas and end-of-line comments on 1-arg calls', async () => {
     const source = [
       'const a = new Worker(',
       "  new URL('./app.worker', import.meta.url), // trailing comma + comment",
@@ -87,28 +87,28 @@ describe('webWorkerTransformer', () => {
       ');',
     ].join('\n');
 
-    const result = transformSource(source);
+    const result = await transformSource(source);
     expect(result).toContain('new URL("worker-ABCD1234.js", import.meta.url), { type: "module" }');
     expect(result).toContain('// trailing comma + comment');
     expect(result).toContain('// comment without trailing comma');
     expect(parseSync(defaultFilename, result).errors).toEqual([]);
   });
 
-  it('passes file path and importer to fileProcessor and leaves source unchanged when path is unchanged', () => {
+  it('passes file path and importer to fileProcessor and leaves source unchanged when path is unchanged', async () => {
     const processor = jasmine.createSpy('processWebWorker').and.callFake((file: string) => file);
     const source = `const worker = new Worker(new URL('./unchanged.worker', import.meta.url));`;
 
-    expect(transformSource(source, { processWebWorker: processor })).toBe(source);
+    expect(await transformSource(source, { processWebWorker: processor })).toBe(source);
     expect(processor).toHaveBeenCalledWith('./unchanged.worker', defaultFilename);
   });
 
-  it('returns source unchanged when Worker appears without import.meta', () => {
+  it('returns source unchanged when Worker appears without import.meta', async () => {
     const source = `const label = 'Worker'; const w = new Worker('./app.worker');`;
 
-    expect(transformSource(source)).toBe(source);
+    expect(await transformSource(source)).toBe(source);
   });
 
-  it('ignores unsupported Worker and URL call shapes', () => {
+  it('ignores unsupported Worker and URL call shapes', async () => {
     const cases = [
       `new Worker();`,
       `new Worker(new URL('./app.worker', import.meta.url), {}, extra);`,
@@ -125,13 +125,15 @@ describe('webWorkerTransformer', () => {
     ];
 
     for (const source of cases) {
-      expect(transformSource(source)).withContext(source).toBe(source);
+      expect(await transformSource(source))
+        .withContext(source)
+        .toBe(source);
     }
   });
 
-  it('supports no-substitution template literals and escapes special characters in replacement paths', () => {
+  it('supports no-substitution template literals and escapes special characters in replacement paths', async () => {
     const source = 'const worker = new Worker(new URL(`./app.worker`, import.meta.url));';
-    const result = transformSource(source, {
+    const result = await transformSource(source, {
       processWebWorker: () => 'worker-"quoted".js',
     });
 
@@ -141,9 +143,9 @@ describe('webWorkerTransformer', () => {
     expect(parseSync(defaultFilename, result).errors).toEqual([]);
   });
 
-  it('emits an inline sourcemap with sourcesContent when no input map exists', () => {
+  it('emits an inline sourcemap with sourcesContent when no input map exists', async () => {
     const source = `export const worker = new Worker(new URL('./app.worker', import.meta.url));\n`;
-    const result = transformSource(source, { sourcemap: true });
+    const result = await transformSource(source, { sourcemap: true });
 
     const map = extractInlineSourceMap(result);
     expect(map.version).toBe(3);
@@ -152,7 +154,7 @@ describe('webWorkerTransformer', () => {
     expect(map.mappings.length).toBeGreaterThan(0);
   });
 
-  it('remaps an existing inline sourcemap from transpiled JavaScript', () => {
+  it('remaps an existing inline sourcemap from transpiled JavaScript', async () => {
     const originalTs = [
       'interface Config { name: string; }',
       `export const worker = new Worker(new URL('./app.worker', import.meta.url));`,
@@ -169,7 +171,7 @@ describe('webWorkerTransformer', () => {
       },
     });
 
-    const result = transformSource(transpiled.outputText, {
+    const result = await transformSource(transpiled.outputText, {
       isJavaScript: true,
       sourcemap: true,
     });
@@ -184,13 +186,13 @@ describe('webWorkerTransformer', () => {
     expect(map.mappings.length).toBeGreaterThan(0);
   });
 
-  it('applies both lazyRoutes and processWebWorker in a single pass', () => {
+  it('applies both lazyRoutes and processWebWorker in a single pass', async () => {
     const source = [
       `export const worker = new Worker(new URL('./app.worker', import.meta.url));`,
       `export const routes = [{ path: 'home', loadComponent: () => import('./home') }];`,
     ].join('\n');
 
-    const result = transformSource(source, {
+    const result = await transformSource(source, {
       lazyRoutes: {
         basePath: '/project/',
         resolveModule: (specifier) => (specifier === './home' ? '/project/src/home.ts' : undefined),
@@ -199,6 +201,18 @@ describe('webWorkerTransformer', () => {
 
     expect(result).toContain('new URL("worker-ABCD1234.js", import.meta.url), { type: "module" }');
     expect(result).toContain('ɵentryName: "src/home.ts"');
+    expect(parseSync(defaultFilename, result).errors).toEqual([]);
+  });
+
+  it('supports asynchronous processWebWorker callbacks', async () => {
+    const source = `const worker = new Worker(new URL('./app.worker', import.meta.url));`;
+    const result = await transformSource(source, {
+      processWebWorker: async (file) => (file === './app.worker' ? 'worker-ASYNC123.js' : file),
+    });
+
+    expect(result).toBe(
+      `const worker = new Worker(new URL("worker-ASYNC123.js", import.meta.url), { type: "module" });`,
+    );
     expect(parseSync(defaultFilename, result).errors).toEqual([]);
   });
 });

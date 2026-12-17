@@ -8,7 +8,7 @@
 
 import type { PartialMessage } from 'esbuild';
 import assert from 'node:assert';
-import { type MessagePort, receiveMessageOnPort } from 'node:worker_threads';
+import type { MessagePort } from 'node:worker_threads';
 import { initializeHash } from '../../../utils/hash';
 import { getAndClearCumulativeDurations } from '../../../utils/profiling';
 import type {
@@ -22,34 +22,24 @@ import { JitCompilation } from './jit-compilation';
 
 export interface InitRequest {
   jit: boolean;
-  browserOnlyBuild: boolean;
   tsconfig: string;
   fileReplacements?: Record<string, string>;
   compilerOptionOverrides?: CompilerOptionOverrides;
   buildType?: 'application' | 'library';
   stylesheetPort: MessagePort;
-  webWorkerPort?: MessagePort;
-  webWorkerSignal?: Int32Array;
 }
 
 let compilation: AngularCompilation | undefined;
-let activeWebWorkerPort: MessagePort | undefined;
 
 const modifiedFiles = new Set<string>();
 
 export async function initialize(request: InitRequest): Promise<AngularCompilationResult> {
-  activeWebWorkerPort?.close();
-  activeWebWorkerPort = request.webWorkerPort;
-
   const currentModifiedFiles = new Set(modifiedFiles);
   modifiedFiles.clear();
 
-  let success = false;
   try {
     await initializeHash();
-    compilation ??= request.jit
-      ? new JitCompilation(request.browserOnlyBuild)
-      : new AotCompilation(request.browserOnlyBuild);
+    compilation ??= request.jit ? new JitCompilation() : new AotCompilation();
 
     let nextRequestId = 0;
     const stylesheetRequests = new Map<
@@ -97,29 +87,10 @@ export async function initialize(request: InitRequest): Promise<AngularCompilati
 
           return resultPromise;
         },
-        processWebWorker(workerFile, containingFile) {
-          if (!request.webWorkerPort || !request.webWorkerSignal) {
-            return workerFile;
-          }
-
-          Atomics.store(request.webWorkerSignal, 0, 0);
-          request.webWorkerPort.postMessage({ workerFile, containingFile });
-
-          Atomics.wait(request.webWorkerSignal, 0, 0);
-          const result = receiveMessageOnPort(request.webWorkerPort)?.message;
-
-          if (result?.error) {
-            throw result.error;
-          }
-
-          return result?.workerCodeFile ?? workerFile;
-        },
       },
       request.compilerOptionOverrides,
       request.buildType,
     );
-
-    success = true;
 
     return {
       externalStylesheets,
@@ -141,10 +112,6 @@ export async function initialize(request: InitRequest): Promise<AngularCompilati
     };
   } finally {
     request.stylesheetPort.close();
-    if (!success) {
-      activeWebWorkerPort?.close();
-      activeWebWorkerPort = undefined;
-    }
   }
 }
 
@@ -167,14 +134,9 @@ export async function diagnose(modes: DiagnosticModes): Promise<{
 export async function emit() {
   assert(compilation);
 
-  try {
-    const files = await compilation.emitAffectedFiles();
+  const files = await compilation.emitAffectedFiles();
 
-    return [...files];
-  } finally {
-    activeWebWorkerPort?.close();
-    activeWebWorkerPort = undefined;
-  }
+  return [...files];
 }
 
 export async function update(files: Set<string>): Promise<void> {

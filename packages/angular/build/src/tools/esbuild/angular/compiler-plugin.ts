@@ -7,7 +7,6 @@
  */
 
 import type {
-  BuildFailure,
   Loader,
   Metafile,
   OnStartResult,
@@ -17,7 +16,6 @@ import type {
   Plugin,
   PluginBuild,
 } from 'esbuild';
-import assert from 'node:assert';
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { type PersistentCacheStore, createPersistentCacheStore } from '../../../utils/cache';
@@ -30,8 +28,10 @@ import {
 } from '../../../utils/profiling';
 import { AngularHostOptions } from '../../angular/angular-host';
 import { AngularCompilation, DiagnosticModes } from '../../angular/compilation';
+import { transformAngularCode } from '../../angular/transformers/transform';
 import { JavaScriptTransformer } from '../../javascript-transformer';
 import { LoadResultCache, createCachedLoad } from '../load-result-cache';
+import { type AdditionalBuildResult, AngularCodeTransforms } from './angular-transforms';
 import { AngularCompilationContext, PrimaryCompilationContext } from './compilation-state';
 import { ComponentStylesheetBundler } from './component-stylesheets';
 import { FileReferenceTracker } from './file-reference-tracker';
@@ -43,6 +43,7 @@ export interface CompilerPluginOptions {
   sourcemap: boolean | 'external';
   tsconfig: string;
   jit?: boolean;
+  browserOnlyBuild?: boolean;
 
   /**
    * Include class metadata and JIT information in built code.
@@ -137,10 +138,7 @@ export function createCompilerPlugin(
         new Map<string, string | Uint8Array>();
 
       // The resources from component stylesheets and web workers that will be added to the build results output files
-      const additionalResults = new Map<
-        string,
-        { outputFiles?: OutputFile[]; metafile?: Metafile; errors?: PartialMessage[] }
-      >();
+      const additionalResults = new Map<string, AdditionalBuildResult>();
 
       // Compilation is initially assumed to have errors until emitted
       let hasCompilationErrors = true;
@@ -152,6 +150,16 @@ export function createCompilerPlugin(
 
       // To fully invalidate files, track resource referenced files and their referencing source
       const referencedFileTracker = new FileReferenceTracker();
+      const angularTransforms = new AngularCodeTransforms({
+        build,
+        sourcemap: pluginOptions.sourcemap,
+        jit: pluginOptions.jit,
+        browserOnlyBuild: pluginOptions.browserOnlyBuild,
+        additionalResults,
+        referencedFileTracker,
+      });
+      let lastReferencedFiles: readonly string[] = [];
+      let pendingOnEndWarnings: PartialMessage[] = [];
 
       // eslint-disable-next-line max-lines-per-function
       build.onStart(async () => {
@@ -173,6 +181,8 @@ export function createCompilerPlugin(
 
         angularCompilationContext.markAsInProgress();
         const compilation = angularCompilationContext.compilation;
+        angularTransforms.reset();
+        pendingOnEndWarnings = [];
 
         // Reset debug performance tracking
         resetCumulativeDurations();
@@ -262,54 +272,6 @@ export function createCompilerPlugin(
 
             return contents;
           },
-          processWebWorker(workerFile, containingFile) {
-            const fullWorkerPath = path.join(path.dirname(containingFile), workerFile);
-            // The synchronous API must be used due to this callback being invoked from the
-            // synchronous post-emit Angular source transform (`transformAngularCode`).
-            const workerResult = bundleWebWorker(build, pluginOptions, fullWorkerPath);
-
-            (result.warnings ??= []).push(...workerResult.warnings);
-            if (workerResult.errors.length > 0) {
-              (result.errors ??= []).push(...workerResult.errors);
-              // Track worker file errors to allow rebuilds on changes
-              referencedFileTracker.add(
-                containingFile,
-                workerResult.errors
-                  .map((error) => error.location?.file)
-                  .filter((file): file is string => !!file)
-                  .map((file) => path.join(build.initialOptions.absWorkingDir ?? '', file)),
-              );
-              additionalResults.set(fullWorkerPath, { errors: result.errors });
-
-              // Return the original path if the build failed
-              return workerFile;
-            }
-
-            assert('outputFiles' in workerResult, 'Invalid web worker bundle result.');
-            additionalResults.set(fullWorkerPath, {
-              outputFiles: workerResult.outputFiles,
-              metafile: workerResult.metafile,
-            });
-
-            referencedFileTracker.add(
-              containingFile,
-              Object.keys(workerResult.metafile.inputs).map((input) =>
-                path.join(build.initialOptions.absWorkingDir ?? '', input),
-              ),
-            );
-
-            // Return bundled worker file entry name to be used in the built output
-            const workerCodeFile = workerResult.outputFiles.find((file) =>
-              /^worker-[A-Z0-9]{8}.[cm]?js$/.test(path.basename(file.path)),
-            );
-            assert(workerCodeFile, 'Web Worker bundled code file should always be present.');
-            const workerCodePath = path.relative(
-              build.initialOptions.outdir ?? '',
-              workerCodeFile.path,
-            );
-
-            return workerCodePath.replaceAll('\\', '/');
-          },
         };
 
         // Initialize the Angular compilation for the current build.
@@ -387,9 +349,22 @@ export function createCompilerPlugin(
         if (!compilation.transformFile) {
           try {
             await profileAsync('NG_EMIT_TS', async () => {
-              for (const { filename, contents } of await compilation.emitAffectedFiles()) {
-                typeScriptFileCache.set(path.normalize(filename), contents);
-              }
+              const emittedFiles = [...(await compilation.emitAffectedFiles())];
+              const transformOptions = angularTransforms.createOptions(
+                // JIT output is always JavaScript since TypeScript performs the emit in that mode
+                useTypeScriptTranspilation || !!pluginOptions.jit,
+                (warnings) => {
+                  (result.warnings ??= []).push(...warnings);
+                },
+              );
+              await Promise.all(
+                emittedFiles.map(async ({ filename, contents }) => {
+                  const transformed = /\.map$|\.d\.[cm]?ts$/i.test(filename)
+                    ? contents
+                    : await transformAngularCode(filename, contents, transformOptions);
+                  typeScriptFileCache.set(path.normalize(filename), transformed);
+                }),
+              );
             });
           } catch (error) {
             (result.errors ??= []).push({
@@ -419,17 +394,19 @@ export function createCompilerPlugin(
               },
             ],
           }));
-        }
 
-        // Add errors from failed additional results.
-        // This must be done after emit to capture latest web worker results.
-        for (const { errors } of additionalResults.values()) {
-          if (errors) {
-            (result.errors ??= []).push(...errors);
+          // Add errors from failed additional results.
+          // This must be done after emit to capture latest web worker results.
+          // On-demand transforms bundle web workers while loading files and report them in `onEnd`.
+          for (const { errors } of additionalResults.values()) {
+            if (errors) {
+              (result.errors ??= []).push(...errors);
+            }
           }
         }
 
         // Store referenced files for updated file watching if enabled
+        lastReferencedFiles = referencedFiles;
         if (pluginOptions.sourceFileCache) {
           pluginOptions.sourceFileCache.referencedFiles = [
             ...referencedFiles,
@@ -470,7 +447,13 @@ export function createCompilerPlugin(
             directContents = await readFile(request, 'utf-8');
             const transformResult = await compilation.transformFile(request, directContents);
             if (transformResult) {
-              contents = transformResult.contents;
+              contents = await transformAngularCode(
+                request,
+                transformResult.contents,
+                angularTransforms.createOptions(useTypeScriptTranspilation || isJS, (warnings) => {
+                  pendingOnEndWarnings.push(...warnings);
+                }),
+              );
               if (transformResult.watchFiles) {
                 referencedFileTracker.add(request, transformResult.watchFiles);
               }
@@ -658,18 +641,42 @@ export function createCompilerPlugin(
 
         logCumulativeDurations();
 
+        let onEndErrors: PartialMessage[] | undefined;
+        let onEndWarnings: PartialMessage[] | undefined;
+
+        if (compilation?.transformFile) {
+          for (const { errors } of additionalResults.values()) {
+            if (errors) {
+              (onEndErrors ??= []).push(...errors);
+            }
+          }
+          if (pendingOnEndWarnings.length > 0) {
+            (onEndWarnings ??= []).push(...pendingOnEndWarnings);
+          }
+          if (pluginOptions.sourceFileCache) {
+            pluginOptions.sourceFileCache.referencedFiles = [
+              ...lastReferencedFiles,
+              ...referencedFileTracker.referencedFiles,
+            ];
+          }
+        }
+
         if (diagnosticsPromise) {
           try {
             const diagnostics = await diagnosticsPromise;
-            const errors = diagnostics.errors?.length ? diagnostics.errors : undefined;
-            const warnings = diagnostics.warnings?.length ? diagnostics.warnings : undefined;
-
-            if (errors || warnings) {
-              return { errors, warnings };
+            if (diagnostics.errors?.length) {
+              (onEndErrors ??= []).push(...diagnostics.errors);
+            }
+            if (diagnostics.warnings?.length) {
+              (onEndWarnings ??= []).push(...diagnostics.warnings);
             }
           } finally {
             diagnosticsPromise = undefined;
           }
+        }
+
+        if (onEndErrors || onEndWarnings) {
+          return { errors: onEndErrors, warnings: onEndWarnings };
         }
       });
 
@@ -724,36 +731,6 @@ async function bundleExternalStylesheet(
       outputFiles,
       metafile,
     });
-  }
-}
-
-function bundleWebWorker(
-  build: PluginBuild,
-  pluginOptions: CompilerPluginOptions,
-  workerFile: string,
-) {
-  try {
-    return build.esbuild.buildSync({
-      ...build.initialOptions,
-      platform: 'browser',
-      write: false,
-      bundle: true,
-      metafile: true,
-      format: 'esm',
-      entryNames: 'worker-[hash]',
-      chunkNames: 'worker-chunk-[hash]',
-      entryPoints: [workerFile],
-      sourcemap: pluginOptions.sourcemap,
-      // Zone.js is not used in Web workers so no need to disable
-      supported: undefined,
-      // Plugins are not supported in sync esbuild calls
-      plugins: undefined,
-    });
-  } catch (error) {
-    if (error && typeof error === 'object' && 'errors' in error && 'warnings' in error) {
-      return error as BuildFailure;
-    }
-    throw error;
   }
 }
 

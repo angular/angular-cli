@@ -14,16 +14,12 @@ describe('createAngularCompilerHost', () => {
     const transformStylesheet = jasmine
       .createSpy<AngularHostOptions['transformStylesheet']>('transformStylesheet')
       .and.resolveTo('.compiled {}');
-    const processWebWorker = jasmine
-      .createSpy<AngularHostOptions['processWebWorker']>('processWebWorker')
-      .and.returnValue('worker.js');
 
     const host = createAngularCompilerHost(
       ts,
       {},
       {
         transformStylesheet,
-        processWebWorker,
       },
       undefined,
     );
