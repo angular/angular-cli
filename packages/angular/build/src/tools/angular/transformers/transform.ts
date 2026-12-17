@@ -72,11 +72,11 @@ function getRemapping(): typeof import('@ampproject/remapping').default {
  * Returns `code` unchanged (without loading `oxc-parser` or parsing) when no candidate
  * tokens match.
  */
-export function transformAngularCode(
+export async function transformAngularCode(
   filename: string,
   code: string,
   options: AngularTransformOptions,
-): string {
+): Promise<string> {
   const checkBootstrap = !!options.replaceBootstrap && mightContainJitBootstrap(code);
   const checkLazyRoutes = !!options.lazyRoutes && mightContainLazyRoutes(code);
   const checkWebWorker = !!options.processWebWorker && mightContainWebWorker(code);
@@ -119,11 +119,16 @@ export function transformAngularCode(
   if (checkBootstrap) {
     applyJitBootstrapTransform(context);
   }
+
+  const asyncTransforms: Promise<void>[] = [];
   if (checkLazyRoutes && options.lazyRoutes) {
-    applyLazyRoutesTransform(context, options.lazyRoutes);
+    asyncTransforms.push(applyLazyRoutesTransform(context, options.lazyRoutes));
   }
   if (checkWebWorker && options.processWebWorker) {
-    applyWebWorkerTransform(context, options.processWebWorker);
+    asyncTransforms.push(applyWebWorkerTransform(context, options.processWebWorker));
+  }
+  if (asyncTransforms.length > 0) {
+    await Promise.all(asyncTransforms);
   }
 
   if (!source.hasChanged()) {
