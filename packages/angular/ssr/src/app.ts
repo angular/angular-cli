@@ -26,7 +26,12 @@ import { getFirstHeaderValue } from './utils/headers';
 import { AngularBootstrap, renderAngular } from './utils/ng';
 import { promiseWithAbort } from './utils/promise';
 import { createRedirectResponse } from './utils/redirect';
-import { buildUrlWithParams, joinUrlParts, stripLeadingSlash } from './utils/url';
+import {
+  buildUrlWithParams,
+  joinUrlParts,
+  stripIndexHtmlFromURL,
+  stripLeadingSlash,
+} from './utils/url';
 
 /**
  * A set of well-known URLs that are not handled by Angular.
@@ -211,8 +216,8 @@ export class AngularServerApp {
     request: Request,
     matchedRoute: RouteTreeNodeMetadata,
   ): Promise<Response | null> {
-    const { headers, renderMode } = matchedRoute;
-    if (renderMode !== RenderMode.Prerender) {
+    const { headers, renderMode, route } = matchedRoute;
+    if (renderMode !== RenderMode.Prerender || route.includes('*')) {
       return null;
     }
 
@@ -222,6 +227,9 @@ export class AngularServerApp {
     }
 
     const assetPath = this.buildServerAssetPathFromRequest(request);
+    if (assetPath === null) {
+      return null;
+    }
     const {
       manifest: { locale },
       assets,
@@ -437,20 +445,27 @@ export class AngularServerApp {
    * `index.html`) and removes any base href if it is not part of the asset path.
    *
    * @param request - The incoming HTTP request object.
-   * @returns The server-relative asset path derived from the request.
+   * @returns The server-relative asset path derived from the request, or `null` if a segment contains an encoded path separator.
    */
-  private buildServerAssetPathFromRequest(request: Request): string {
-    let { pathname: assetPath } = new URL(request.url);
-    try {
-      assetPath = decodeURIComponent(assetPath);
-    } catch {
-      // In case of malformed URI component, keep assetPath as is.
+  private buildServerAssetPathFromRequest(request: Request): string | null {
+    const { pathname } = stripIndexHtmlFromURL(new URL(request.url));
+    const decodedSegments: string[] = [];
+
+    for (const segment of pathname.split('/')) {
+      try {
+        const decoded = decodeURIComponent(segment);
+        if (decoded.includes('/') || decoded.includes('\\')) {
+          return null;
+        }
+
+        decodedSegments.push(decoded);
+      } catch {
+        // In case of malformed URI component, keep the segment as is.
+        decodedSegments.push(segment);
+      }
     }
 
-    if (!assetPath.endsWith('/index.html')) {
-      // Append "index.html" to build the default asset path.
-      assetPath = joinUrlParts(assetPath, 'index.html');
-    }
+    let assetPath = joinUrlParts(decodedSegments.join('/'), 'index.html');
 
     const { baseHref } = this.manifest;
 
