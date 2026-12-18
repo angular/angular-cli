@@ -159,7 +159,7 @@ export class AngularCodeTransforms {
 
     // Return bundled worker file entry name to be used in the built output.
     const workerCodeFile = workerResult.outputFiles.find((file) =>
-      /^worker-[A-Z0-9]{8}.[cm]?js$/.test(basename(file.path)),
+      /^worker-[A-Z0-9]{8}\.[cm]?js$/.test(basename(file.path)),
     );
     assert(workerCodeFile, 'Web Worker bundled code file should always be present.');
     const workerCodePath = relative(
