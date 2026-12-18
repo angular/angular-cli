@@ -17,7 +17,6 @@ import {
   createAngularCompilerHost,
   ensureSourceFileVersions,
 } from '../angular-host';
-import { type AngularTransformOptions, transformAngularCode } from '../transformers/transform';
 import {
   type AngularCompilationResult,
   DiagnosticModes,
@@ -25,7 +24,7 @@ import {
 } from './angular-compilation';
 import type { CompilerOptionOverrides } from './compiler-options';
 import { collectHmrCandidates } from './hmr-candidates';
-import { TypeScriptCompilation, createLazyRoutesTransformOptions } from './typescript-compilation';
+import { TypeScriptCompilation } from './typescript-compilation';
 import { printSourceFileWithMap } from './typescript-printer';
 
 /**
@@ -75,7 +74,6 @@ class AngularCompilationState {
     public typeScriptProgram: ts.EmitAndSemanticDiagnosticsBuilderProgram,
     public readonly affectedFiles: ReadonlySet<ts.SourceFile>,
     public readonly templateDiagnosticsOptimization: ng.OptimizeFor,
-    public readonly processWebWorker: AngularHostOptions['processWebWorker'],
     public readonly useTypeScriptTranspilation: boolean,
     public readonly diagnosticCache = new WeakMap<ts.SourceFile, ts.Diagnostic[]>(),
     public readonly declarationDiagnostics = new WeakMap<ts.SourceFile, readonly ts.Diagnostic[]>(),
@@ -91,10 +89,6 @@ class AngularCompilationState {
 
 export class AotCompilation extends TypeScriptCompilation {
   #state?: AngularCompilationState;
-
-  constructor(private readonly browserOnlyBuild: boolean) {
-    super();
-  }
 
   // eslint-disable-next-line max-lines-per-function
   async initialize(
@@ -374,7 +368,6 @@ export class AotCompilation extends TypeScriptCompilation {
       typeScriptProgram,
       affectedFiles,
       affectedFiles.size === 1 ? OptimizeFor.SingleFile : OptimizeFor.WholeProgram,
-      hostOptions.processWebWorker.bind(hostOptions),
       useTypeScriptTranspilation,
       this.#state?.diagnosticCache,
       this.#state?.declarationDiagnostics,
@@ -522,24 +515,11 @@ export class AotCompilation extends TypeScriptCompilation {
       declarationDiagnostics,
       emittedDtsSourceFiles,
       typeScriptProgram,
-      processWebWorker,
       useTypeScriptTranspilation,
     } = this.#state;
     const compilerOptions = typeScriptProgram.getCompilerOptions();
     const emitDeclarations = !!compilerOptions.declaration;
     const buildInfoFilename = compilerOptions.tsBuildInfoFile ?? '.tsbuildinfo';
-
-    const postEmitTransformOptions: AngularTransformOptions | undefined = !emitDeclarations
-      ? {
-          isJavaScript: useTypeScriptTranspilation,
-          sourcemap: !!compilerOptions.inlineSourceMap,
-          replaceBootstrap: true,
-          processWebWorker,
-          lazyRoutes: this.browserOnlyBuild
-            ? undefined
-            : createLazyRoutesTransformOptions(compilerOptions, compilerHost),
-        }
-      : undefined;
 
     const emittedFiles = new Map<string, EmitFileResult>();
     const emittedSourceFiles = new Set<ts.SourceFile>();
@@ -567,11 +547,7 @@ export class AotCompilation extends TypeScriptCompilation {
       }
 
       const targetFilename = emitDeclarations ? filename : sourceFile.fileName;
-      const emittedContents =
-        !isMap && !isDts && postEmitTransformOptions
-          ? transformAngularCode(sourceFile.fileName, contents, postEmitTransformOptions)
-          : contents;
-      emittedFiles.set(targetFilename, { filename: targetFilename, contents: emittedContents });
+      emittedFiles.set(targetFilename, { filename: targetFilename, contents });
     };
     const transformers = angularCompiler.prepareEmit().transformers;
     if (emitDeclarations && transformers.before?.length && transformers.afterDeclarations?.length) {
@@ -684,10 +660,6 @@ export class AotCompilation extends TypeScriptCompilation {
             emittedFiles.set(mapFilename, { filename: mapFilename, contents: printResult.map });
           }
         }
-      }
-
-      if (postEmitTransformOptions) {
-        contents = transformAngularCode(sourceFile.fileName, contents, postEmitTransformOptions);
       }
 
       angularCompiler.incrementalCompilation.recordSuccessfulEmit(sourceFile);

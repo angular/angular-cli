@@ -18,9 +18,12 @@ describe('lazyRoutesTransformer', () => {
     sourceCode: string,
     options?: Partial<AngularTransformOptions> & {
       filename?: string;
-      resolveModule?: (specifier: string, containingFile: string) => string | undefined;
+      resolveModule?: (
+        specifier: string,
+        containingFile: string,
+      ) => string | undefined | Promise<string | undefined>;
     },
-  ): string => {
+  ): Promise<string> => {
     const {
       filename = defaultFilename,
       resolveModule = (specifier: string) =>
@@ -55,32 +58,32 @@ describe('lazyRoutesTransformer', () => {
     };
   };
 
-  it('should return the same object when the routes array contains an empty object', () => {
+  it('should return the same object when the routes array contains an empty object', async () => {
     const source = `
       const routes = [{}];
     `;
 
-    expect(transformSource(source)).toBe(source);
+    expect(await transformSource(source)).toBe(source);
   });
 
-  it('should return unchanged source when loadC appears without a dynamic import', () => {
+  it('should return unchanged source when loadC appears without a dynamic import', async () => {
     const source = `
       const routes = [{ path: 'home', loadComponent: () => someFunction() }];
     `;
 
-    expect(transformSource(source)).toBe(source);
+    expect(await transformSource(source)).toBe(source);
   });
 
-  it('should return unchanged source when the code contains syntax errors', () => {
+  it('should return unchanged source when the code contains syntax errors', async () => {
     const source = `
       const routes = [{ path: 'home', loadComponent: () => import('./home') }];
       const broken = ;
     `;
 
-    expect(transformSource(source)).toBe(source);
+    expect(await transformSource(source)).toBe(source);
   });
 
-  it('should add ɵentryName property to object with loadComponent and path (Arrow function)', () => {
+  it('should add ɵentryName property to object with loadComponent and path (Arrow function)', async () => {
     const source = `
       const routes = [
         {
@@ -90,14 +93,14 @@ describe('lazyRoutesTransformer', () => {
       ];
     `;
 
-    const transformedCode = transformSource(source);
+    const transformedCode = await transformSource(source);
     expect(transformedCode).toContain(
       `...(typeof ngServerMode !== "undefined" && ngServerMode ? { ɵentryName: "src/home.ts" } : {})`,
     );
     expect(parseSync(defaultFilename, transformedCode).errors).toEqual([]);
   });
 
-  it('should add ɵentryName property to object with loadComponent and path (Arrow function with return)', () => {
+  it('should add ɵentryName property to object with loadComponent and path (Arrow function with return)', async () => {
     const source = `
       const routes = [
         {
@@ -109,14 +112,14 @@ describe('lazyRoutesTransformer', () => {
       ];
     `;
 
-    const transformedCode = transformSource(source);
+    const transformedCode = await transformSource(source);
     expect(transformedCode).toContain(
       `...(typeof ngServerMode !== "undefined" && ngServerMode ? { ɵentryName: "src/home.ts" } : {})`,
     );
     expect(parseSync(defaultFilename, transformedCode).errors).toEqual([]);
   });
 
-  it('should add ɵentryName property to object with loadComponent and path (Arrow function without .then)', () => {
+  it('should add ɵentryName property to object with loadComponent and path (Arrow function without .then)', async () => {
     const source = `
       const routes = [
         {
@@ -126,14 +129,14 @@ describe('lazyRoutesTransformer', () => {
       ];
     `;
 
-    const transformedCode = transformSource(source);
+    const transformedCode = await transformSource(source);
     expect(transformedCode).toContain(
       `...(typeof ngServerMode !== "undefined" && ngServerMode ? { ɵentryName: "src/about.ts" } : {})`,
     );
     expect(parseSync(defaultFilename, transformedCode).errors).toEqual([]);
   });
 
-  it('should add ɵentryName property to object with loadComponent using return and .then', () => {
+  it('should add ɵentryName property to object with loadComponent using return and .then', async () => {
     const source = `
       const routes = [
         {
@@ -145,14 +148,14 @@ describe('lazyRoutesTransformer', () => {
       ];
     `;
 
-    const transformedCode = transformSource(source);
+    const transformedCode = await transformSource(source);
     expect(transformedCode).toContain(
       `...(typeof ngServerMode !== "undefined" && ngServerMode ? { ɵentryName: "src/home.ts" } : {})`,
     );
     expect(parseSync(defaultFilename, transformedCode).errors).toEqual([]);
   });
 
-  it('should add ɵentryName property to object with loadComponent and path (Function expression)', () => {
+  it('should add ɵentryName property to object with loadComponent and path (Function expression)', async () => {
     const source = `
       const routes = [
         {
@@ -162,14 +165,14 @@ describe('lazyRoutesTransformer', () => {
       ];
     `;
 
-    const transformedCode = transformSource(source);
+    const transformedCode = await transformSource(source);
     expect(transformedCode).toContain(
       `...(typeof ngServerMode !== "undefined" && ngServerMode ? { ɵentryName: "src/home.ts" } : {})`,
     );
     expect(parseSync(defaultFilename, transformedCode).errors).toEqual([]);
   });
 
-  it('should not modify unrelated object literals', () => {
+  it('should not modify unrelated object literals', async () => {
     const source = `
       const routes = [
         {
@@ -179,10 +182,10 @@ describe('lazyRoutesTransformer', () => {
       ];
     `;
 
-    expect(transformSource(source)).not.toContain('ɵentryName');
+    expect(await transformSource(source)).not.toContain('ɵentryName');
   });
 
-  it('should ignore loadComponent without a valid import call', () => {
+  it('should ignore loadComponent without a valid import call', async () => {
     const source = `
       const routes = [
         {
@@ -192,10 +195,10 @@ describe('lazyRoutesTransformer', () => {
       ];
     `;
 
-    expect(transformSource(source)).not.toContain('ɵentryName');
+    expect(await transformSource(source)).not.toContain('ɵentryName');
   });
 
-  it('should ignore shorthand method syntax for loadComponent', () => {
+  it('should ignore shorthand method syntax for loadComponent', async () => {
     const source = `
       const routes = [
         {
@@ -205,18 +208,18 @@ describe('lazyRoutesTransformer', () => {
       ];
     `;
 
-    expect(transformSource(source)).not.toContain('ɵentryName');
+    expect(await transformSource(source)).not.toContain('ɵentryName');
   });
 
-  it('should ignore unresolved module specifiers', () => {
+  it('should ignore unresolved module specifiers', async () => {
     const source = `
       const routes = [{ path: 'missing', loadComponent: () => import('./missing') }];
     `;
 
-    expect(transformSource(source, { resolveModule: () => undefined })).toBe(source);
+    expect(await transformSource(source, { resolveModule: () => undefined })).toBe(source);
   });
 
-  it('should resolve paths relative to basePath', () => {
+  it('should resolve paths relative to basePath', async () => {
     const source = `
       const routes = [
         {
@@ -226,13 +229,13 @@ describe('lazyRoutesTransformer', () => {
       ];
     `;
 
-    const transformedCode = transformSource(source);
+    const transformedCode = await transformSource(source);
     expect(transformedCode).toContain(
       `...(typeof ngServerMode !== "undefined" && ngServerMode ? { ɵentryName: "src/features/about.ts" } : {})`,
     );
   });
 
-  it('should support no-substitution template literals and escape special characters in paths', () => {
+  it('should support no-substitution template literals and escape special characters in paths', async () => {
     const source = `
       const routes = [
         {
@@ -242,7 +245,7 @@ describe('lazyRoutesTransformer', () => {
       ];
     `;
 
-    const transformedCode = transformSource(source, {
+    const transformedCode = await transformSource(source, {
       resolveModule: () => '/project/src/my "route".ts',
     });
     expect(transformedCode).toContain(
@@ -251,7 +254,7 @@ describe('lazyRoutesTransformer', () => {
     expect(parseSync(defaultFilename, transformedCode).errors).toEqual([]);
   });
 
-  it('should produce valid syntax with trailing commas and end-of-line comments', () => {
+  it('should produce valid syntax with trailing commas and end-of-line comments', async () => {
     const source = `
       const routes = [
         {
@@ -265,7 +268,7 @@ describe('lazyRoutesTransformer', () => {
       ];
     `;
 
-    const transformedCode = transformSource(source);
+    const transformedCode = await transformSource(source);
     expect(transformedCode).toContain('ɵentryName: "src/a.ts"');
     expect(transformedCode).toContain('ɵentryName: "src/b.ts"');
     expect(transformedCode).toContain('// trailing comma + comment');
@@ -273,7 +276,7 @@ describe('lazyRoutesTransformer', () => {
     expect(parseSync(defaultFilename, transformedCode).errors).toEqual([]);
   });
 
-  it('should recurse into nested children routes of a matched route', () => {
+  it('should recurse into nested children routes of a matched route', async () => {
     const source = `
       const routes = [
         {
@@ -289,15 +292,15 @@ describe('lazyRoutesTransformer', () => {
       ];
     `;
 
-    const transformedCode = transformSource(source);
+    const transformedCode = await transformSource(source);
     expect(transformedCode).toContain('ɵentryName: "src/parent.ts"');
     expect(transformedCode).toContain('ɵentryName: "src/child.ts"');
     expect(parseSync(defaultFilename, transformedCode).errors).toEqual([]);
   });
 
-  it('should emit an inline sourcemap with sourcesContent when no input map exists', () => {
+  it('should emit an inline sourcemap with sourcesContent when no input map exists', async () => {
     const source = `export const routes = [{ path: 'home', loadComponent: () => import('./home') }];\n`;
-    const transformedCode = transformSource(source, { sourcemap: true });
+    const transformedCode = await transformSource(source, { sourcemap: true });
 
     const map = extractInlineSourceMap(transformedCode);
     expect(map.version).toBe(3);
@@ -306,7 +309,7 @@ describe('lazyRoutesTransformer', () => {
     expect(map.mappings.length).toBeGreaterThan(0);
   });
 
-  it('should remap an existing inline sourcemap from transpiled JavaScript', () => {
+  it('should remap an existing inline sourcemap from transpiled JavaScript', async () => {
     const originalTs = [
       'interface Route { path: string; loadComponent: () => unknown; }',
       `export const routes: Route[] = [{ path: 'home', loadComponent: () => import('./home') }];`,
@@ -323,7 +326,7 @@ describe('lazyRoutesTransformer', () => {
       },
     });
 
-    const transformedCode = transformSource(transpiled.outputText, {
+    const transformedCode = await transformSource(transpiled.outputText, {
       isJavaScript: true,
       sourcemap: true,
     });
@@ -336,5 +339,16 @@ describe('lazyRoutesTransformer', () => {
     expect(map.sources).toEqual(['dummy.ts']);
     expect(map.sourcesContent).toEqual([originalTs]);
     expect(map.mappings.length).toBeGreaterThan(0);
+  });
+
+  it('should support asynchronous resolveModule callbacks', async () => {
+    const source = `export const routes = [{ path: 'async', loadComponent: () => import('./async') }];`;
+    const transformedCode = await transformSource(source, {
+      resolveModule: async (specifier) =>
+        specifier === './async' ? '/project/src/async.ts' : undefined,
+    });
+
+    expect(transformedCode).toContain('ɵentryName: "src/async.ts"');
+    expect(parseSync(defaultFilename, transformedCode).errors).toEqual([]);
   });
 });

@@ -133,7 +133,6 @@ export async function compileLibrary(
 
         return result.contents;
       },
-      processWebWorker: () => '',
     };
 
     const {

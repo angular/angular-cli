@@ -21,6 +21,12 @@ import {
 const REFERENCED_WORKER_REGEXP =
   /new Worker\(new URL\("worker-[A-Z0-9]{8}\.js", import\.meta\.url\)/;
 
+/**
+ * A regular expression used to capture the file name of each built worker referenced in application code.
+ */
+const REFERENCED_WORKER_FILES_REGEXP =
+  /new Worker\(new URL\("(worker-[A-Z0-9]{8}\.js)", import\.meta\.url\)/g;
+
 describeBuilder(buildApplication, APPLICATION_BUILDER_INFO, (harness) => {
   describe('Behavior: "Rebuilds when Web Worker files change"', () => {
     it('Recovers from error when directly referenced worker file is changed', async () => {
@@ -98,6 +104,76 @@ describeBuilder(buildApplication, APPLICATION_BUILDER_INFO, (harness) => {
         ],
         { outputLogsOnFailure: false },
       );
+    });
+
+    it('Updates every reference when a worker file used by multiple files is changed', async () => {
+      harness.useTarget('build', {
+        ...BASE_OPTIONS,
+        watch: true,
+      });
+
+      // Create a worker file
+      await harness.writeFile('src/app/worker.ts', `console.log('WORKER FILE');`);
+
+      // Create a second file that uses the same worker as the app component
+      await harness.writeFile(
+        'src/app/secondary.ts',
+        `
+        export function createSecondaryWorker(): Worker {
+          return new Worker(new URL('./worker', import.meta.url), { type: 'module' });
+        }
+      `,
+      );
+
+      await harness.writeFile(
+        'src/app/app.component.ts',
+        `
+        import { Component } from '@angular/core'
+        import { createSecondaryWorker } from './secondary';
+        @Component({
+          selector: 'app-root',
+          standalone: false,
+          template: '<h1>Worker Test</h1>',
+        })
+        export class AppComponent {
+          worker = new Worker(new URL('./worker', import.meta.url), { type: 'module' });
+          secondaryWorker = createSecondaryWorker();
+        }
+      `,
+      );
+
+      const expectSharedWorkerFile = (): string => {
+        const workerFiles = Array.from(
+          harness.readFile('dist/browser/main.js').matchAll(REFERENCED_WORKER_FILES_REGEXP),
+          (match) => match[1],
+        );
+
+        // Both application files should reference the same built worker
+        expect(workerFiles.length).toBe(2);
+        expect(workerFiles[1]).toBe(workerFiles[0]);
+        harness.expectFile(`dist/browser/${workerFiles[0]}`).toExist();
+
+        return workerFiles[0];
+      };
+
+      let initialWorkerFile: string | undefined;
+
+      await harness.executeWithCases([
+        async ({ result }) => {
+          expect(result?.success).toBeTrue();
+          initialWorkerFile = expectSharedWorkerFile();
+
+          // Change the worker file which also changes the name of the built worker
+          await harness.writeFile('src/app/worker.ts', `console.log('UPDATED WORKER FILE');`);
+        },
+        ({ result }) => {
+          expect(result?.success).toBeTrue();
+
+          // Both application files should now reference the rebuilt worker
+          const rebuiltWorkerFile = expectSharedWorkerFile();
+          expect(initialWorkerFile).not.toBe(rebuiltWorkerFile);
+        },
+      ]);
     });
   });
 });

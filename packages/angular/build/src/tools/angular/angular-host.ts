@@ -26,7 +26,6 @@ export interface AngularHostOptions {
     order?: number,
     className?: string,
   ): Promise<string | null>;
-  processWebWorker(workerFile: string, containingFile: string): string;
 }
 
 /**
