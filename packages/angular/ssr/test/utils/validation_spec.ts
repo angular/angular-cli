@@ -974,10 +974,9 @@ describe('Validation Utils', () => {
 
       const secured = sanitizeRequestHeaders(req, normalizeTrustProxyHeaders(undefined));
 
-      // In the Fetch specification, calling `request.clone()` tees the body stream and leaves
-      // `req.bodyUsed` as `false`. Passing `req` directly to `new Request(req, ...)` transfers the
-      // underlying stream without teeing, immediately marking `req.bodyUsed` as `true`.
-      expect(req.bodyUsed).toBeTrue();
+      // The new request takes over the same body stream. `request.clone()` would tee it, and
+      // `new Request(req, ...)` without a body would pipe it into a new stream.
+      expect(secured.body).toBe(req.body);
       expect(await secured.text()).toBe('test body');
     });
 
@@ -1046,6 +1045,36 @@ describe('Validation Utils', () => {
 
       controller.abort();
       expect(secured.signal.aborted).toBeTrue();
+    });
+
+    it('should not start reading the body when removing unallowed headers', async () => {
+      let pulls = 0;
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            pulls++;
+            controller.enqueue(new TextEncoder().encode('payload'));
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      const req = new Request('http://example.com', {
+        method: 'POST',
+        headers: {
+          'host': 'example.com',
+          'x-forwarded-for': '203.0.113.7',
+        },
+        body,
+        duplex: 'half',
+      } as RequestInit);
+
+      const secured = sanitizeRequestHeaders(req, normalizeTrustProxyHeaders(undefined));
+      await new Promise((resolve) => setTimeout(resolve));
+
+      expect(secured).not.toBe(req);
+      expect(pulls).toBe(0);
+      expect(await secured.text()).toBe('payload');
     });
   });
 });
