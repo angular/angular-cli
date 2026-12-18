@@ -198,6 +198,68 @@ describeBuilder(buildApplication, APPLICATION_BUILDER_INFO, (harness) => {
       );
     });
 
+    it('rebuilds PostCSS stylesheet when a file is added to a directory dependency', async () => {
+      harness.useTarget('build', {
+        ...BASE_OPTIONS,
+        watch: true,
+        styles: ['src/styles.css'],
+      });
+
+      // Mimics Tailwind CSS v4: reports its content sources as a `dir-dependency`
+      // and generates a rule for each class found in the matching files.
+      await harness.writeFile(
+        'dir-dependency-plugin.js',
+        `
+        const fs = require('fs');
+        const path = require('path');
+        module.exports = () => {
+          return {
+            postcssPlugin: 'dir-dependency-plugin',
+            Once(root, { result }) {
+              const dir = path.join(path.dirname(root.source.input.file), 'app');
+              result.messages.push({ type: 'dir-dependency', dir, glob: '**/*.html' });
+              const files = fs.readdirSync(dir, { recursive: true })
+                .filter((file) => file.endsWith('.html'));
+              for (const file of files) {
+                const content = fs.readFileSync(path.join(dir, file), 'utf-8');
+                for (const [, name] of content.matchAll(/class="([^"]+)"/g)) {
+                  root.append('.' + name + ' { color: aqua; }');
+                }
+              }
+            },
+          };
+        };
+        module.exports.postcss = true;
+        `,
+      );
+      await harness.writeFile(
+        '.postcssrc.json',
+        JSON.stringify({
+          plugins: {
+            './dir-dependency-plugin.js': {},
+          },
+        }),
+      );
+      await harness.writeFile('src/styles.css', '/* base */');
+      await harness.writeFile('src/app/existing.html', '<div class="existing-class"></div>');
+
+      await harness.executeWithCases([
+        async ({ result }) => {
+          expect(result?.success).toBe(true);
+          harness.expectFile('dist/browser/styles.css').content.toContain('.existing-class');
+          harness.expectFile('dist/browser/styles.css').content.not.toContain('.added-class');
+
+          // A new file in a new subdirectory is not a file dependency of the stylesheet yet
+          await harness.writeFile('src/app/feature/added.html', '<div class="added-class"></div>');
+        },
+        ({ result }) => {
+          expect(result?.success).toBe(true);
+          harness.expectFile('dist/browser/styles.css').content.toContain('.existing-class');
+          harness.expectFile('dist/browser/styles.css').content.toContain('.added-class');
+        },
+      ]);
+    });
+
     it('rebuilds PostCSS stylesheet after CSS syntax error on initial build from import', async () => {
       harness.useTarget('build', {
         ...BASE_OPTIONS,
