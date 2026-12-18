@@ -5,6 +5,11 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import <% if (isStandalone) { %>bootstrap<% } else { %>AppServerModule<% } %> from './main.server';
 
+/**
+ * Matches a request origin that only has a protocol, a host name or IP address, and an optional port.
+ */
+const VALID_ORIGIN_REGEX = /^https?:\/\/(?:[\w.-]+|\[[\da-f:.]+\])(?::\d+)?$/i;
+
 // The Express app is exported so that it can be used by serverless Functions.
 export function app(): express.Express {
   const server = express();
@@ -31,12 +36,20 @@ export function app(): express.Express {
   // All regular routes use the Angular engine
   server.use((req, res, next) => {
     const { protocol, originalUrl, baseUrl, headers } = req;
+    const origin = `${protocol}://${headers.host ?? ''}`;
+
+    // The origin is prepended to the request path, so it must not contain anything else.
+    if (!VALID_ORIGIN_REGEX.test(origin)) {
+      res.status(400).send('Invalid request.');
+
+      return;
+    }
 
     commonEngine
       .render({
         <% if (isStandalone) { %>bootstrap<% } else { %>bootstrap: AppServerModule<% } %>,
         documentFilePath: indexHtml,
-        url: `${protocol}://${headers.host}${originalUrl}`,
+        url: `${origin}${originalUrl}`,
         publicPath: distFolder,
         providers: [{ provide: APP_BASE_HREF, useValue: baseUrl }],
       })

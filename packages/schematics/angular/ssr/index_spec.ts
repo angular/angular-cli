@@ -237,5 +237,32 @@ describe('SSR Schematic', () => {
       const content = tree.readContent('/projects/test-app/src/server.ts');
       expect(content).toContain(`const distFolder = join(process.cwd(), 'dist/test-app/browser');`);
     });
+
+    it(`should only accept a protocol, a host and a port as the request origin in 'server.ts'`, async () => {
+      const tree = await schematicRunner.runSchematic('ssr', defaultOptions, appTree);
+
+      const content = tree.readContent('/projects/test-app/src/server.ts');
+      const [, source, flags] = /VALID_ORIGIN_REGEX = \/(.+)\/(\w*);/.exec(content) ?? [];
+      const validOrigin = new RegExp(source, flags);
+
+      for (const origin of ['http://localhost:4000', 'https://example.com', 'http://[::1]:4000']) {
+        expect(validOrigin.test(origin)).withContext(origin).toBeTrue();
+      }
+
+      for (const origin of [
+        'http://',
+        'http://example.com?',
+        'http://example.com#',
+        'http://example.com/admin?',
+        'http://example.com/admin?http://example.com',
+        'http://example.com\\admin',
+        'http://user@example.com',
+        'ftp://example.com',
+      ]) {
+        expect(validOrigin.test(origin)).withContext(origin).toBeFalse();
+      }
+
+      expect(content).toContain('url: `${origin}${originalUrl}`,');
+    });
   });
 });
