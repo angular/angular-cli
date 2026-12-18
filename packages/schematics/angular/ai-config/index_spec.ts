@@ -44,6 +44,50 @@ describe('AI Config Schematic', () => {
     expect(tree.exists('.cursor/mcp.json')).toBeTruthy();
   });
 
+  it('should create Angular MCP server config and AGENTS.md for Devin Desktop', async () => {
+    const tree = await runAiConfigSchematic([ConfigTool.DevinDesktop]);
+
+    expect(tree.exists('AGENTS.md')).toBeTruthy();
+    expect(JSON.parse(tree.readContent('.devin/mcp_config.json'))).toEqual({
+      mcpServers: {
+        'angular-cli': { command: 'npx', args: ['-y', '@angular/cli', 'mcp'] },
+      },
+    });
+  });
+
+  it('should keep existing instructions and MCP servers for Devin Desktop', async () => {
+    const instructions = '# Project instructions';
+    const otherServer = { command: 'other-mcp' };
+    workspaceTree.create('AGENTS.md', instructions);
+    workspaceTree.create(
+      '.devin/mcp_config.json',
+      JSON.stringify({ mcpServers: { other: otherServer } }),
+    );
+
+    const tree = await runAiConfigSchematic([ConfigTool.DevinDesktop]);
+
+    expect(tree.readContent('AGENTS.md')).toBe(instructions);
+    expect(JSON.parse(tree.readContent('.devin/mcp_config.json'))).toEqual({
+      mcpServers: {
+        other: otherServer,
+        'angular-cli': { command: 'npx', args: ['-y', '@angular/cli', 'mcp'] },
+      },
+    });
+  });
+
+  it('should preserve a customized Angular MCP server for Devin Desktop', async () => {
+    const config = JSON.stringify({
+      mcpServers: {
+        'angular-cli': { command: 'ng', args: ['mcp', '--local-only'] },
+      },
+    });
+    workspaceTree.create('.devin/mcp_config.json', config);
+
+    const tree = await runAiConfigSchematic([ConfigTool.DevinDesktop]);
+
+    expect(tree.readContent('.devin/mcp_config.json')).toBe(config);
+  });
+
   it('should create Angular MCP server config and GEMINI.md for Gemini CLI', async () => {
     const tree = await runAiConfigSchematic([ConfigTool.GeminiCli]);
     expect(tree.exists('.gemini/GEMINI.md')).toBeTruthy();
