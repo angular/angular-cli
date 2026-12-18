@@ -561,6 +561,87 @@ describe('AngularServerApp', () => {
         expect(await response?.text()).toContain('Home SSG non-ascii works');
       });
 
+      it('should not serve a prerendered page through encoded path separators or encoded index.html', async () => {
+        setAngularAppTestingManifest(
+          [
+            { path: '', component: HomeComponent },
+            { path: 'admin', component: HomeComponent },
+            { path: 'pages/admin/secret', component: HomeComponent },
+            { path: '**', component: HomeComponent },
+          ],
+          [
+            {
+              path: '',
+              renderMode: RenderMode.Prerender,
+              headers: { 'X-Route': 'root' },
+            },
+            {
+              path: 'admin',
+              renderMode: RenderMode.Prerender,
+              headers: { 'X-Route': 'admin' },
+            },
+            {
+              path: 'pages/admin/secret',
+              renderMode: RenderMode.Prerender,
+              headers: { 'X-Route': 'admin-secret' },
+            },
+            {
+              path: '**',
+              renderMode: RenderMode.Prerender,
+              headers: { 'X-Route': 'fallback' },
+            },
+          ],
+          '/',
+          {
+            'index.html': {
+              text: async () => '<html><body>Root SSG works</body></html>',
+              size: 40,
+              hash: 'root-hash',
+            },
+            'admin/index.html': {
+              text: async () => '<html><body>Admin SSG works</body></html>',
+              size: 41,
+              hash: 'admin-hash',
+            },
+            'pages/admin/secret/index.html': {
+              text: async () => '<html><body>Admin secret SSG works</body></html>',
+              size: 48,
+              hash: 'admin-secret-hash',
+            },
+          },
+        );
+
+        const customApp = new AngularServerApp();
+        for (const [path, expectedHeader] of [
+          ['/', 'root'],
+          ['/index.html', 'root'],
+          ['/admin', 'admin'],
+          ['/pages/admin/secret', 'admin-secret'],
+          ['/pages/admin/secret/index.html', 'admin-secret'],
+        ]) {
+          const response = await customApp.handle(new Request(`http://localhost${path}`));
+          expect(response?.status).withContext(path).toBe(200);
+          expect(response?.headers.get('X-Route')).withContext(path).toBe(expectedHeader);
+        }
+
+        for (const path of [
+          '/%2F',
+          '/%69ndex.html',
+          '/index%2Ehtml',
+          '/%2Fadmin',
+          '/pages/admin%2Fsecret',
+          '/pages/admin%2fsecret',
+          '/pages%2Fadmin%2Fsecret',
+          '/pages/admin%5Csecret',
+          '/pages/admin/secret%2Findex.html',
+          '/pages/admin/secret/%69ndex.html',
+          '/pages/admin/secret/index%2Ehtml',
+        ]) {
+          const response = await customApp.handle(new Request(`http://localhost${path}`));
+          expect(response).withContext(path).toBeNull();
+        }
+      });
+
       it('should correctly serve prerendered page with non-ASCII path when baseHref is configured', async () => {
         setAngularAppTestingManifest(
           [{ path: 'home-ssg-non-ascii/دليل', component: HomeComponent }],
