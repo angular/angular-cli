@@ -7,7 +7,7 @@
  * found in the LICENSE file at https://angular.dev/license
  */
 
-import { JsonValue, logging, schema } from '@angular-devkit/core';
+import { JsonObject, JsonValue, isJsonObject, logging, schema } from '@angular-devkit/core';
 import { UnsuccessfulWorkflowExecution, strings } from '@angular-devkit/schematics';
 import { NodeWorkflow } from '@angular-devkit/schematics/tools';
 import { existsSync } from 'node:fs';
@@ -252,7 +252,7 @@ export async function main({
   stdout = process.stdout,
   stderr = process.stderr,
 }: MainOptions): Promise<0 | 1> {
-  const { cliOptions, schematicOptions, _ } = parseOptions(args);
+  const { cliOptions, schematicOptions, rawSchematicOptions, _ } = parseOptions(args);
 
   const logger = createLogger(!!cliOptions.verbose, stdout, stderr);
 
@@ -393,11 +393,15 @@ export async function main({
    *  when everything is done.
    */
   try {
+    const { schemaJson } = workflow.engine
+      .createCollection(collectionName)
+      .createSchematic(schematicName, allowPrivate).description;
+
     await workflow
       .execute({
         collection: collectionName,
         schematic: schematicName,
-        options: schematicOptions,
+        options: restoreStringOptions(schematicOptions, rawSchematicOptions, schemaJson),
         allowPrivate: allowPrivate,
         debug: debug,
         logger: logger,
@@ -478,7 +482,70 @@ const CLI_OPTION_DEFINITIONS = {
 interface Options {
   _: string[];
   schematicOptions: Record<string, unknown>;
+
+  /** The schematic options as they were typed, before inferring numbers and booleans. */
+  rawSchematicOptions: Record<string, unknown>;
   cliOptions: Partial<Record<keyof typeof CLI_OPTION_DEFINITIONS, boolean>>;
+}
+
+/** Adds an option, collecting the values of an option that is passed more than once. */
+function addOption(options: Record<string, unknown>, name: string, value: unknown): void {
+  if (!Object.prototype.hasOwnProperty.call(options, name)) {
+    options[name] = value;
+
+    return;
+  }
+
+  const existing = options[name];
+  if (Array.isArray(existing)) {
+    existing.push(value);
+  } else {
+    options[name] = [existing, value];
+  }
+}
+
+/** Whether a schema only accepts strings, and not other types that a string could stand for. */
+function acceptsOnlyStrings(definition: JsonValue | undefined): boolean {
+  if (definition === undefined || !isJsonObject(definition)) {
+    return false;
+  }
+
+  const types = [definition['type']].flat();
+
+  return (
+    types.includes('string') &&
+    !types.some((type) => type === 'number' || type === 'integer' || type === 'boolean')
+  );
+}
+
+/**
+ * The type of a value is guessed while parsing, because the schema of the schematic isn't known
+ * yet. Once it is, options that are declared as strings get back the value that was typed.
+ */
+function restoreStringOptions(
+  options: Record<string, unknown>,
+  rawOptions: Record<string, unknown>,
+  schemaJson: JsonObject | undefined,
+): Record<string, unknown> {
+  const properties = schemaJson?.['properties'];
+  if (properties === undefined || !isJsonObject(properties)) {
+    return options;
+  }
+
+  const result = { ...options };
+  for (const [name, rawValue] of Object.entries(rawOptions)) {
+    // Names are camelized while parsing, while a schema can declare them in kebab-case.
+    const property = properties[name] ?? properties[strings.dasherize(name)];
+    const isArray =
+      property !== undefined && isJsonObject(property) && property['type'] === 'array';
+    const definition = isArray ? (property as JsonObject)['items'] : property;
+
+    if (acceptsOnlyStrings(definition)) {
+      result[name] = rawValue;
+    }
+  }
+
+  return result;
 }
 
 /** Parse the command line. */
@@ -493,6 +560,7 @@ function parseOptions(args: string[]): Options {
   });
 
   const schematicOptions: Options['schematicOptions'] = {};
+  const rawSchematicOptions: Options['rawSchematicOptions'] = {};
   const positionals: string[] = [];
 
   for (let i = 0; i < tokens.length; i++) {
@@ -541,6 +609,7 @@ function parseOptions(args: string[]): Options {
       }
     }
 
+    const rawValue = value;
     if (typeof value === 'string') {
       if (!isNaN(Number(value))) {
         // Type inference for numbers
@@ -554,16 +623,8 @@ function parseOptions(args: string[]): Options {
     }
 
     const camelName = strings.camelize(name);
-    if (Object.prototype.hasOwnProperty.call(schematicOptions, camelName)) {
-      const existing = schematicOptions[camelName];
-      if (Array.isArray(existing)) {
-        existing.push(value);
-      } else {
-        schematicOptions[camelName] = [existing, value];
-      }
-    } else {
-      schematicOptions[camelName] = value;
-    }
+    addOption(schematicOptions, camelName, value);
+    addOption(rawSchematicOptions, camelName, rawValue);
   }
 
   for (const key of Object.keys(CLI_OPTION_DEFINITIONS)) {
@@ -578,6 +639,7 @@ function parseOptions(args: string[]): Options {
   return {
     _: positionals,
     schematicOptions,
+    rawSchematicOptions,
     cliOptions: values as Options['cliOptions'],
   };
 }
