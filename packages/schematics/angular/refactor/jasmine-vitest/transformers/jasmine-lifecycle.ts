@@ -144,12 +144,19 @@ export function transformPending(
   return ts.factory.updateCallExpression(node, newExpression, node.typeArguments, newArgs);
 }
 
+function isArgumentlessDoneCall(node: ts.Node, doneIdentifier: ts.Identifier): boolean {
+  return (
+    ts.isCallExpression(node) &&
+    node.arguments.length === 0 &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === doneIdentifier.text
+  );
+}
+
 function transformComplexDoneCallback(
   node: ts.Node,
   doneIdentifier: ts.Identifier,
-  refactorCtx: RefactorContext,
 ): ts.Node | ts.Node[] | undefined {
-  const { sourceFile, reporter } = refactorCtx;
   if (
     !ts.isExpressionStatement(node) ||
     !ts.isCallExpression(node.expression) ||
@@ -179,25 +186,15 @@ function transformComplexDoneCallback(
     ? thenCallback.body
     : ts.factory.createBlock([ts.factory.createExpressionStatement(thenCallback.body)]);
 
-  const newStatements = thenCallbackBody.statements.filter((stmt) => {
-    return (
-      !ts.isExpressionStatement(stmt) ||
-      !ts.isCallExpression(stmt.expression) ||
-      !ts.isIdentifier(stmt.expression.expression) ||
-      stmt.expression.expression.text !== doneIdentifier.text
-    );
-  });
+  const newStatements = thenCallbackBody.statements.filter(
+    (stmt) =>
+      !ts.isExpressionStatement(stmt) || !isArgumentlessDoneCall(stmt.expression, doneIdentifier),
+  );
 
   if (newStatements.length === thenCallbackBody.statements.length) {
     // No "done()" call was removed, so don't transform.
     return node;
   }
-
-  reporter.reportTransformation(
-    sourceFile,
-    node,
-    'Transformed promise `.then()` with `done()` to `await`.',
-  );
 
   const newThenCallback = ts.isArrowFunction(thenCallback)
     ? ts.factory.updateArrowFunction(
@@ -230,9 +227,11 @@ function transformComplexDoneCallback(
 function transformPromiseBasedDone(
   callExpr: ts.CallExpression,
   doneIdentifier: ts.Identifier,
-  refactorCtx: RefactorContext,
 ): ts.Node | undefined {
-  const { sourceFile, reporter } = refactorCtx;
+  if (callExpr.arguments.length !== 1) {
+    return undefined;
+  }
+
   if (
     ts.isPropertyAccessExpression(callExpr.expression) &&
     (callExpr.expression.name.text === 'then' || callExpr.expression.name.text === 'catch')
@@ -256,20 +255,14 @@ function transformPromiseBasedDone(
       // promise.then(() => done())
       if (ts.isArrowFunction(promiseHandler) && !promiseHandler.parameters.length) {
         const body = promiseHandler.body;
-        if (
-          ts.isCallExpression(body) &&
-          ts.isIdentifier(body.expression) &&
-          body.expression.text === doneIdentifier.text
-        ) {
+        if (isArgumentlessDoneCall(body, doneIdentifier)) {
           isDoneHandler = true;
         }
         if (ts.isBlock(body) && body.statements.length === 1) {
           const stmt = body.statements[0];
           if (
             ts.isExpressionStatement(stmt) &&
-            ts.isCallExpression(stmt.expression) &&
-            ts.isIdentifier(stmt.expression.expression) &&
-            stmt.expression.expression.text === doneIdentifier.text
+            isArgumentlessDoneCall(stmt.expression, doneIdentifier)
           ) {
             isDoneHandler = true;
           }
@@ -277,12 +270,6 @@ function transformPromiseBasedDone(
       }
 
       if (isDoneHandler) {
-        reporter.reportTransformation(
-          sourceFile,
-          callExpr,
-          'Transformed promise `.then(done)` to `await`.',
-        );
-
         return ts.factory.createExpressionStatement(
           ts.factory.createAwaitExpression(callExpr.expression.expression),
         );
@@ -342,14 +329,20 @@ export function transformDoneCallback(node: ts.Node, refactorCtx: RefactorContex
 
   // Count total usages of 'done' in the body
   const totalUsages = countDoneUsages(functionArg.body, doneIdentifier);
-  let handledUsages = 0;
-  let doneWasUsed = false;
+  const handledUsages: { node: ts.Node; message?: string }[] = [];
 
   const bodyVisitor = (bodyNode: ts.Node): ts.Node | ts.Node[] | undefined => {
-    const complexTransformed = transformComplexDoneCallback(bodyNode, doneIdentifier, refactorCtx);
+    // Leave nested callbacks for manual migration unless their enclosing promise is awaited.
+    if (ts.isFunctionLike(bodyNode)) {
+      return bodyNode;
+    }
+
+    const complexTransformed = transformComplexDoneCallback(bodyNode, doneIdentifier);
     if (complexTransformed !== bodyNode) {
-      doneWasUsed = true;
-      handledUsages++; // complex transform handles one usage
+      handledUsages.push({
+        node: bodyNode,
+        message: 'Transformed promise `.then()` with `done()` to `await`.',
+      });
 
       return complexTransformed;
     }
@@ -364,13 +357,10 @@ export function transformDoneCallback(node: ts.Node, refactorCtx: RefactorContex
         callExpr.expression.expression.text === doneIdentifier.text &&
         callExpr.expression.name.text === 'fail'
       ) {
-        doneWasUsed = true;
-        handledUsages++;
-        reporter.reportTransformation(
-          sourceFile,
-          bodyNode,
-          'Transformed `done.fail()` to `throw new Error()`.',
-        );
+        handledUsages.push({
+          node: bodyNode,
+          message: 'Transformed `done.fail()` to `throw new Error()`.',
+        });
         const errorArgs = callExpr.arguments.length > 0 ? [callExpr.arguments[0]] : [];
 
         return ts.factory.createThrowStatement(
@@ -383,21 +373,19 @@ export function transformDoneCallback(node: ts.Node, refactorCtx: RefactorContex
       }
 
       // Transform `promise.then(done)` or `promise.catch(done.fail)` to `await promise`
-      const promiseTransformed = transformPromiseBasedDone(callExpr, doneIdentifier, refactorCtx);
+      const promiseTransformed = transformPromiseBasedDone(callExpr, doneIdentifier);
       if (promiseTransformed) {
-        doneWasUsed = true;
-        handledUsages++;
+        handledUsages.push({
+          node: callExpr,
+          message: 'Transformed promise `.then(done)` to `await`.',
+        });
 
         return promiseTransformed;
       }
 
       // Remove `done()`
-      if (
-        ts.isIdentifier(callExpr.expression) &&
-        callExpr.expression.text === doneIdentifier.text
-      ) {
-        doneWasUsed = true;
-        handledUsages++;
+      if (isArgumentlessDoneCall(callExpr, doneIdentifier)) {
+        handledUsages.push({ node: callExpr });
 
         return ts.setTextRange(ts.factory.createEmptyStatement(), callExpr.expression);
       }
@@ -422,7 +410,7 @@ export function transformDoneCallback(node: ts.Node, refactorCtx: RefactorContex
   });
 
   // Safety check: if we found usages but didn't handle all of them, abort.
-  if (handledUsages < totalUsages) {
+  if (handledUsages.length < totalUsages) {
     reporter.reportTransformation(
       sourceFile,
       node,
@@ -435,8 +423,14 @@ export function transformDoneCallback(node: ts.Node, refactorCtx: RefactorContex
     return node;
   }
 
-  if (!doneWasUsed) {
+  if (!handledUsages.length) {
     return node;
+  }
+
+  for (const usage of handledUsages) {
+    if (usage.message) {
+      reporter.reportTransformation(sourceFile, usage.node, usage.message);
+    }
   }
 
   reporter.reportTransformation(
