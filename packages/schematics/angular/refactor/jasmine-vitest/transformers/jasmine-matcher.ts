@@ -121,6 +121,60 @@ export function transformAsymmetricMatchers(
   return node;
 }
 
+export function transformToContain(
+  node: ts.Node,
+  { sourceFile, reporter }: RefactorContext,
+): ts.Node {
+  if (
+    !ts.isCallExpression(node) ||
+    !ts.isPropertyAccessExpression(node.expression) ||
+    node.expression.name.text !== 'toContain' ||
+    node.arguments.length !== 1
+  ) {
+    return node;
+  }
+
+  const [expected] = node.arguments;
+  if (!ts.isCallExpression(expected) || !ts.isPropertyAccessExpression(expected.expression)) {
+    return node;
+  }
+
+  const { expression: namespace, name } = expected.expression;
+  if (
+    !ts.isIdentifier(namespace) ||
+    (namespace.text !== 'jasmine' && namespace.text !== 'expect') ||
+    !ASYMMETRIC_MATCHER_NAMES.includes(name.text)
+  ) {
+    return node;
+  }
+
+  const receiver = node.expression.expression;
+  const expectCall =
+    ts.isPropertyAccessExpression(receiver) && receiver.name.text === 'not'
+      ? receiver.expression
+      : receiver;
+  if (
+    !ts.isCallExpression(expectCall) ||
+    !ts.isIdentifier(expectCall.expression) ||
+    expectCall.expression.text !== 'expect'
+  ) {
+    return node;
+  }
+
+  reporter.reportTransformation(
+    sourceFile,
+    node,
+    'Transformed `.toContain()` to `.toContainEqual()`.',
+  );
+
+  return ts.factory.updateCallExpression(
+    node,
+    createPropertyAccess(receiver, 'toContainEqual'),
+    node.typeArguments,
+    node.arguments,
+  );
+}
+
 export function transformToHaveBeenCalledBefore(
   node: ts.Node,
   { sourceFile, reporter, pendingVitestValueImports }: RefactorContext,
