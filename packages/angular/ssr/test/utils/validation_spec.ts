@@ -531,5 +531,60 @@ describe('Validation Utils', () => {
       expect(secured).toBe(req);
       expect(secured.headers.get('accept')).toBe('application/json');
     });
+
+    it('should transfer request body without teeing when removing unallowed headers', async () => {
+      const req = new Request('http://example.com', {
+        method: 'POST',
+        body: 'test body',
+        headers: {
+          'host': 'example.com',
+          'x-forwarded-for': '203.0.113.7',
+        },
+      });
+
+      const { request: secured } = sanitizeRequestHeaders(
+        req,
+        normalizeTrustProxyHeaders(undefined),
+      );
+
+      // The new request takes over the same body stream. `request.clone()` would tee it, and
+      // `new Request(req, ...)` without a body would pipe it into a new stream.
+      expect(secured).not.toBe(req);
+      expect(secured.body).toBe(req.body);
+      expect(await secured.text()).toBe('test body');
+    });
+
+    it('should not start reading the body when removing unallowed headers', async () => {
+      let pulls = 0;
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            pulls++;
+            controller.enqueue(new TextEncoder().encode('payload'));
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      const req = new Request('http://example.com', {
+        method: 'POST',
+        headers: {
+          'host': 'example.com',
+          'x-forwarded-for': '203.0.113.7',
+        },
+        body,
+        duplex: 'half',
+      } as RequestInit);
+
+      const { request: secured } = sanitizeRequestHeaders(
+        req,
+        normalizeTrustProxyHeaders(undefined),
+      );
+      await new Promise((resolve) => setTimeout(resolve));
+
+      expect(secured).not.toBe(req);
+      expect(pulls).toBe(0);
+      expect(await secured.text()).toBe('payload');
+    });
   });
 });

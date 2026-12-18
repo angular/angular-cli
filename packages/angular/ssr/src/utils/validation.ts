@@ -190,9 +190,14 @@ export function sanitizeRequestHeaders(
     return { request, deoptToCSR };
   }
 
-  const clonedReq = new Request(request.clone(), {
+  const clonedReq = new Request(request, {
     signal: request.signal,
-  });
+    // Hand the body stream over. Otherwise the new request pipes it into a new stream, which starts
+    // reading it, and a body that nothing else reads is left half-read.
+    body: request.body,
+    // Required by Node.js for a stream body, but not part of the DOM `RequestInit` type.
+    duplex: 'half',
+  } as RequestInit);
 
   const headers = clonedReq.headers;
   for (const key of keysToDelete) {
