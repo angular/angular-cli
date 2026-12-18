@@ -55,6 +55,7 @@ export function getDepOptimizationConfig({
   prebundleTransformer,
   loader,
   thirdPartySourcemaps,
+  scriptsSourcemaps,
   define = {},
 }: {
   target: string[];
@@ -64,6 +65,7 @@ export function getDepOptimizationConfig({
   prebundleTransformer: JavaScriptTransformer;
   loader?: RolldownLoaderOption;
   thirdPartySourcemaps: boolean;
+  scriptsSourcemaps: boolean;
   define: Record<string, string> | undefined;
 }): DepOptimizationConfig {
   const config: DepOptimizationConfig = {
@@ -84,7 +86,10 @@ export function getDepOptimizationConfig({
       },
       plugins: [
         {
-          name: `angular-vite-optimize-deps${thirdPartySourcemaps ? '-vendor-sourcemap' : ''}`,
+          // The name is part of Vite's dependency cache hash, so it must reflect the transformer options.
+          name:
+            `angular-vite-optimize-deps${scriptsSourcemaps ? '-sourcemap' : ''}` +
+            `${thirdPartySourcemaps ? '-vendor-sourcemap' : ''}`,
           load: {
             filter: { id: /\.[cm]?js$/ },
             async handler(id: string) {
