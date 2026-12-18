@@ -18,6 +18,7 @@ import {
 } from 'esbuild';
 import assert from 'node:assert';
 import { basename, extname, isAbsolute, join, normalize, relative } from 'node:path';
+import { canonicalizePath } from '../../utils/path';
 import { SERVER_GENERATED_EXTERNALS } from '../../utils/server-rendering/manifest';
 import {
   type BuildOutputFile,
@@ -306,7 +307,7 @@ export class BundlerContext {
           : join(this.workspaceRoot, input);
 
         if (!isInternal) {
-          this.watchFiles.add(normalizedAbsoluteInput);
+          this.watchFiles.add(canonicalizePath(normalizedAbsoluteInput));
         }
 
         if (this.#loadCache) {
@@ -317,9 +318,7 @@ export class BundlerContext {
           if (cachedLoad?.watchFiles) {
             for (const file of cachedLoad.watchFiles) {
               if (!isInternalAngularFile(file)) {
-                this.watchFiles.add(
-                  isAbsolute(file) ? normalize(file) : join(this.workspaceRoot, file),
-                );
+                this.watchFiles.add(this.#normalizeWatchFile(file));
               }
             }
           }
@@ -445,6 +444,10 @@ export class BundlerContext {
     };
   }
 
+  #normalizeWatchFile(file: string): string {
+    return canonicalizePath(isAbsolute(file) ? normalize(file) : join(this.workspaceRoot, file));
+  }
+
   #addErrorsToWatch(result: BuildFailure | BuildResult): void {
     const entryPoints = this.#esbuildOptions?.entryPoints;
     if (entryPoints) {
@@ -456,19 +459,19 @@ export class BundlerContext {
           continue;
         }
 
-        this.watchFiles.add(isAbsolute(entry) ? normalize(entry) : join(this.workspaceRoot, entry));
+        this.watchFiles.add(this.#normalizeWatchFile(entry));
       }
     }
 
     for (const error of result.errors) {
       let file = error.location?.file;
       if (file && !isInternalAngularFile(file)) {
-        this.watchFiles.add(isAbsolute(file) ? normalize(file) : join(this.workspaceRoot, file));
+        this.watchFiles.add(this.#normalizeWatchFile(file));
       }
       for (const note of error.notes ?? []) {
         file = note.location?.file;
         if (file && !isInternalAngularFile(file)) {
-          this.watchFiles.add(isAbsolute(file) ? normalize(file) : join(this.workspaceRoot, file));
+          this.watchFiles.add(this.#normalizeWatchFile(file));
         }
       }
     }
@@ -491,7 +494,7 @@ export class BundlerContext {
           continue;
         }
 
-        this.watchFiles.add(isAbsolute(file) ? normalize(file) : join(this.workspaceRoot, file));
+        this.watchFiles.add(this.#normalizeWatchFile(file));
       }
     }
   }
@@ -508,39 +511,27 @@ export class BundlerContext {
       return false;
     }
 
-    let candidateFiles: ReadonlySet<string>;
+    let candidateFiles: ReadonlySet<string> | undefined;
     if (files instanceof Set) {
-      let isCandidateReady = true;
+      candidateFiles = files;
       for (const file of files) {
         if (
-          file !== normalize(file) ||
-          (!isAbsolute(file) && !files.has(normalize(join(this.workspaceRoot, file))))
+          file !== canonicalizePath(normalize(file)) ||
+          (!isAbsolute(file) && !files.has(this.#normalizeWatchFile(file)))
         ) {
-          isCandidateReady = false;
+          candidateFiles = undefined;
           break;
         }
       }
+    }
 
-      if (isCandidateReady) {
-        candidateFiles = files;
-      } else {
-        const normalizedFiles = new Set<string>();
-        for (const file of files) {
-          const normalized = normalize(file);
-          normalizedFiles.add(normalized);
-          if (!isAbsolute(normalized)) {
-            normalizedFiles.add(normalize(join(this.workspaceRoot, normalized)));
-          }
-        }
-        candidateFiles = normalizedFiles;
-      }
-    } else {
+    if (!candidateFiles) {
       const normalizedFiles = new Set<string>();
       for (const file of files) {
-        const normalized = normalize(file);
+        const normalized = canonicalizePath(normalize(file));
         normalizedFiles.add(normalized);
         if (!isAbsolute(normalized)) {
-          normalizedFiles.add(normalize(join(this.workspaceRoot, normalized)));
+          normalizedFiles.add(this.#normalizeWatchFile(normalized));
         }
       }
       candidateFiles = normalizedFiles;
