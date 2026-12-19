@@ -14,6 +14,7 @@ import {
   parseNpmLikeError,
   parseNpmLikeManifest,
   parseNpmLikeMetadata,
+  parseNpmReleaseAge,
   parsePnpmReleaseAge,
   parsePnpmReleaseAgeExclude,
   parseYarnClassicDependencies,
@@ -962,6 +963,87 @@ project node_modules
       expect(parseNpmBeforeDate('')).toBe(0);
       expect(parseNpmBeforeDate('undefined')).toBe(0);
       expect(parseNpmBeforeDate('null')).toBe(0);
+    });
+  });
+
+  describe('parseNpmReleaseAge', () => {
+    const day = 86400000;
+
+    it('should convert min-release-age days to milliseconds', () => {
+      expect(
+        parseNpmReleaseAge('; "project" config from /project/.npmrc\nmin-release-age = 3'),
+      ).toBe(3 * day);
+    });
+
+    it('should prefer before within the same source, regardless of key order', () => {
+      const date = new Date(Date.now() - 10 * day).toISOString();
+      const header = '; "project" config from /project/.npmrc';
+      for (const entries of [
+        ['min-release-age = 3', `before = "${date}"`],
+        [`before = "${date}"`, 'min-release-age = 3'],
+      ]) {
+        const age = parseNpmReleaseAge([header, ...entries].join('\n'));
+        expect(age).toBeGreaterThanOrEqual(10 * day - 1000);
+        expect(age).toBeLessThanOrEqual(10 * day + 1000);
+      }
+    });
+
+    it('should prefer min-release-age from a higher priority source over before', () => {
+      const date = new Date(Date.now() - 10 * day).toISOString();
+      const output = [
+        '; "user" config from /home/user/.npmrc',
+        `before = "${date}"`,
+        '; min-release-age = 5 ; overridden by project',
+        '; "project" config from /project/.npmrc',
+        'min-release-age = 3',
+      ].join('\n');
+      expect(parseNpmReleaseAge(output)).toBe(3 * day);
+    });
+
+    it('should prefer before from a higher priority source over min-release-age', () => {
+      const date = new Date(Date.now() - 10 * day).toISOString();
+      const output = [
+        '; "project" config from /project/.npmrc',
+        'min-release-age = 3',
+        '; "env" config from environment',
+        `before = "${date}"`,
+      ].join('\n');
+      const age = parseNpmReleaseAge(output);
+      expect(age).toBeGreaterThanOrEqual(10 * day - 1000);
+      expect(age).toBeLessThanOrEqual(10 * day + 1000);
+    });
+
+    it('should retain a lower priority age when the higher priority value is null', () => {
+      const output = [
+        '; "user" config from /home/user/.npmrc',
+        '; min-release-age = 5 ; overridden by project',
+        '; "project" config from /project/.npmrc',
+        'min-release-age = null',
+      ].join('\n');
+      expect(parseNpmReleaseAge(output)).toBe(5 * day);
+    });
+
+    it('should clear the age when before is explicitly null or the age is zero', () => {
+      const header = '; "user" config from /home/user/.npmrc\nmin-release-age = 5';
+      const project = '; "project" config from /project/.npmrc';
+      expect(parseNpmReleaseAge([header, project, 'before = null'].join('\n'))).toBe(0);
+      expect(
+        parseNpmReleaseAge(
+          [
+            '; "user" config from /home/user/.npmrc',
+            '; min-release-age = 5 ; overridden by project',
+            project,
+            'min-release-age = 0',
+          ].join('\n'),
+        ),
+      ).toBe(0);
+    });
+
+    it('should return zero for empty, invalid, or unsupported values', () => {
+      expect(parseNpmReleaseAge('')).toBe(0);
+      expect(parseNpmReleaseAge('min-release-age = "unknown"')).toBe(0);
+      expect(parseNpmReleaseAge('min-release-age = -1')).toBe(0);
+      expect(parseNpmReleaseAge('before = "invalid date"')).toBe(0);
     });
   });
 });
