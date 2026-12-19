@@ -24,6 +24,7 @@ minimumReleaseAgeExclude:
   - '@schematics/*'
   - 'ng-packagr'
 overrides:
+  'minimatch@11': '11.0.18'
   '@angular/build': workspace:*
 packageExtensions:
   grpc-gcp:
