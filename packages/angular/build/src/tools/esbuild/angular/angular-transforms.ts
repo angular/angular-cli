@@ -8,8 +8,8 @@
 
 import type { BuildFailure, Metafile, OutputFile, PartialMessage, PluginBuild } from 'esbuild';
 import assert from 'node:assert';
-import { basename, dirname, join, relative } from 'node:path';
-import { toPosixPath } from '../../../utils/path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
+import { canonicalizePath, toPosixPath } from '../../../utils/path';
 import type { AngularTransformOptions } from '../../angular/transformers/transform';
 import type { FileReferenceTracker } from './file-reference-tracker';
 
@@ -67,10 +67,14 @@ export class AngularCodeTransforms {
 
   /**
    * Creates {@link AngularTransformOptions} wired to this plugin build's resolver and worker bundler.
+   * @param isJavaScript Whether the code to transform has already been transpiled to JavaScript.
+   * @param onWarnings Receives the warnings of each bundled web worker.
+   * @param onParseFailure Receives a warning for each file with transforms skipped due to a parse failure.
    */
   createOptions(
     isJavaScript: boolean,
     onWarnings: (warnings: PartialMessage[]) => void,
+    onParseFailure?: (warning: PartialMessage) => void,
   ): AngularTransformOptions {
     return {
       isJavaScript,
@@ -85,6 +89,7 @@ export class AngularCodeTransforms {
             resolveModule: (specifier, containingFile) =>
               this.#resolveLazyRoute(specifier, containingFile),
           },
+      onParseFailure,
     };
   }
 
@@ -169,6 +174,41 @@ export class AngularCodeTransforms {
 
     return { workerCodePath, referencedFiles };
   }
+}
+
+/**
+ * Filters out deferred parse-skip warnings for files that already have a build or TypeScript
+ * diagnostic error, avoiding duplicate warnings on real syntax errors while still surfacing
+ * warnings when a file is accepted downstream but rejected by `oxc-parser`.
+ */
+export function filterUnsuppressedParseWarnings(
+  warnings: readonly PartialMessage[],
+  errors: readonly PartialMessage[],
+  absWorkingDir: string,
+  fileReplacements?: Record<string, string>,
+): PartialMessage[] {
+  if (warnings.length === 0) {
+    return [];
+  }
+
+  const normalizeFile = (file: string): string => {
+    const normalized = resolve(absWorkingDir, file);
+
+    return canonicalizePath(toPosixPath(fileReplacements?.[normalized] ?? normalized));
+  };
+
+  const errorFiles = new Set<string>();
+  for (const error of errors) {
+    if (error.location?.file) {
+      errorFiles.add(normalizeFile(error.location.file));
+    }
+  }
+
+  return warnings.filter((warning) => {
+    const file = warning.location?.file;
+
+    return !file || !errorFiles.has(normalizeFile(file));
+  });
 }
 
 async function bundleWebWorker(

@@ -31,7 +31,11 @@ import { AngularCompilation, DiagnosticModes } from '../../angular/compilation';
 import { transformAngularCode } from '../../angular/transformers/transform';
 import { JavaScriptTransformer } from '../../javascript-transformer';
 import { LoadResultCache, createCachedLoad } from '../load-result-cache';
-import { type AdditionalBuildResult, AngularCodeTransforms } from './angular-transforms';
+import {
+  type AdditionalBuildResult,
+  AngularCodeTransforms,
+  filterUnsuppressedParseWarnings,
+} from './angular-transforms';
 import { AngularCompilationContext, PrimaryCompilationContext } from './compilation-state';
 import { ComponentStylesheetBundler } from './component-stylesheets';
 import { FileReferenceTracker } from './file-reference-tracker';
@@ -160,6 +164,7 @@ export function createCompilerPlugin(
       });
       let lastReferencedFiles: readonly string[] = [];
       let pendingOnEndWarnings: PartialMessage[] = [];
+      let pendingParseWarnings: PartialMessage[] = [];
 
       // eslint-disable-next-line max-lines-per-function
       build.onStart(async () => {
@@ -183,6 +188,7 @@ export function createCompilerPlugin(
         const compilation = angularCompilationContext.compilation;
         angularTransforms.reset();
         pendingOnEndWarnings = [];
+        pendingParseWarnings = [];
 
         // Reset debug performance tracking
         resetCumulativeDurations();
@@ -356,6 +362,9 @@ export function createCompilerPlugin(
                 (warnings) => {
                   (result.warnings ??= []).push(...warnings);
                 },
+                (warning) => {
+                  pendingParseWarnings.push(warning);
+                },
               );
               await Promise.all(
                 emittedFiles.map(async ({ filename, contents }) => {
@@ -450,9 +459,15 @@ export function createCompilerPlugin(
               contents = await transformAngularCode(
                 request,
                 transformResult.contents,
-                angularTransforms.createOptions(useTypeScriptTranspilation || isJS, (warnings) => {
-                  pendingOnEndWarnings.push(...warnings);
-                }),
+                angularTransforms.createOptions(
+                  useTypeScriptTranspilation || isJS,
+                  (warnings) => {
+                    pendingOnEndWarnings.push(...warnings);
+                  },
+                  (warning) => {
+                    pendingParseWarnings.push(warning);
+                  },
+                ),
               );
               if (transformResult.watchFiles) {
                 referencedFileTracker.add(request, transformResult.watchFiles);
@@ -673,6 +688,19 @@ export function createCompilerPlugin(
           } finally {
             diagnosticsPromise = undefined;
           }
+        }
+
+        if (pendingParseWarnings.length > 0) {
+          const unsuppressed = filterUnsuppressedParseWarnings(
+            pendingParseWarnings,
+            [...result.errors, ...(onEndErrors ?? [])],
+            build.initialOptions.absWorkingDir ?? process.cwd(),
+            pluginOptions.fileReplacements,
+          );
+          if (unsuppressed.length > 0) {
+            (onEndWarnings ??= []).push(...unsuppressed);
+          }
+          pendingParseWarnings = [];
         }
 
         if (onEndErrors || onEndWarnings) {

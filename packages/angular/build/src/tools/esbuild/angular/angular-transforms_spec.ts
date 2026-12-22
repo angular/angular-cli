@@ -21,6 +21,7 @@ import {
   type AdditionalBuildResult,
   type AngularCodeTransformConfig,
   AngularCodeTransforms,
+  filterUnsuppressedParseWarnings,
 } from './angular-transforms';
 import { FileReferenceTracker } from './file-reference-tracker';
 
@@ -80,8 +81,9 @@ function createDeferred<T>() {
   return { promise, resolve: resolvePromise, reject: rejectPromise };
 }
 
+const workspaceRoot = resolve('/project');
+
 describe('AngularCodeTransforms', () => {
-  const workspaceRoot = resolve('/project');
   const outdir = join(workspaceRoot, 'dist', 'browser');
 
   function setup(overrides?: {
@@ -183,6 +185,14 @@ describe('AngularCodeTransforms', () => {
       const options = transforms.createOptions(false, onWarnings);
 
       expect(options.lazyRoutes?.basePath).toBe(toPosixPath(process.cwd()));
+    });
+
+    it('forwards the parse failure callback', () => {
+      const { transforms, onWarnings } = setup();
+      const onParseFailure = jasmine.createSpy<(warning: PartialMessage) => void>('onParseFailure');
+      const options = transforms.createOptions(false, onWarnings, onParseFailure);
+
+      expect(options.onParseFailure).toBe(onParseFailure);
     });
   });
 
@@ -406,5 +416,65 @@ describe('AngularCodeTransforms', () => {
         transforms.createOptions(false, onWarnings).processWebWorker?.('./worker', importer),
       ).toBeRejectedWith(unexpected);
     });
+  });
+});
+
+describe('filterUnsuppressedParseWarnings', () => {
+  const file = join(workspaceRoot, 'src', 'app', 'app.ts');
+  const warning: PartialMessage = { text: 'skipped', location: { file } };
+
+  it('keeps warnings for files without an error', () => {
+    const errors: PartialMessage[] = [
+      { text: 'other file', location: { file: join(workspaceRoot, 'src', 'other.ts') } },
+      { text: 'no location' },
+    ];
+
+    expect(filterUnsuppressedParseWarnings([warning], errors, workspaceRoot)).toEqual([warning]);
+  });
+
+  it('keeps warnings without a file location', () => {
+    const unlocated: PartialMessage = { text: 'skipped' };
+    const errors: PartialMessage[] = [{ text: 'error', location: { file } }];
+
+    expect(filterUnsuppressedParseWarnings([unlocated], errors, workspaceRoot)).toEqual([
+      unlocated,
+    ]);
+  });
+
+  it('suppresses warnings for files with an error reported using an absolute POSIX path', () => {
+    const errors: PartialMessage[] = [{ text: 'error', location: { file: toPosixPath(file) } }];
+
+    expect(filterUnsuppressedParseWarnings([warning], errors, workspaceRoot)).toEqual([]);
+  });
+
+  it('suppresses warnings for files with an error reported relative to the working directory', () => {
+    const errors: PartialMessage[] = [
+      { text: 'error', location: { file: join('src', 'app', 'app.ts') } },
+    ];
+
+    expect(filterUnsuppressedParseWarnings([warning], errors, workspaceRoot)).toEqual([]);
+  });
+
+  it('suppresses warnings for replacement files with an error reported for the replaced file', () => {
+    const replaced = join(workspaceRoot, 'src', 'env.ts');
+    const replacement = join(workspaceRoot, 'src', 'env.prod.ts');
+    const replacementWarning: PartialMessage = { text: 'skipped', location: { file: replacement } };
+    const errors: PartialMessage[] = [{ text: 'error', location: { file: join('src', 'env.ts') } }];
+
+    expect(
+      filterUnsuppressedParseWarnings([replacementWarning], errors, workspaceRoot, {
+        [replaced]: replacement,
+      }),
+    ).toEqual([]);
+  });
+
+  it('only suppresses the warnings of files with an error', () => {
+    const otherFile = join(workspaceRoot, 'src', 'app', 'other.ts');
+    const otherWarning: PartialMessage = { text: 'skipped', location: { file: otherFile } };
+    const errors: PartialMessage[] = [{ text: 'error', location: { file } }];
+
+    expect(filterUnsuppressedParseWarnings([warning, otherWarning], errors, workspaceRoot)).toEqual(
+      [otherWarning],
+    );
   });
 });
