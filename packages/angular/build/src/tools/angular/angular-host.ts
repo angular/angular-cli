@@ -310,6 +310,6 @@ function hasTemplateExtension(file: string): boolean {
   return TEMPLATE_EXTENSIONS.has(nodePath.extname(file).toLowerCase());
 }
 
-function hasTypeScriptExtension(file: string): boolean {
+export function hasTypeScriptExtension(file: string): boolean {
   return TYPESCRIPT_EXTENSIONS.has(nodePath.extname(file).toLowerCase());
 }

@@ -7,7 +7,8 @@
  */
 
 import { readFile, realpath, stat } from 'node:fs/promises';
-import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve } from 'node:path';
+import { toPosixPath } from '../../utils/path';
 
 export interface DeclarationResolverOptions {
   /** Package export conditions to match in addition to `types`, `import`, and `default`. */
@@ -24,6 +25,10 @@ interface PackageManifest {
   types?: unknown;
   typings?: unknown;
   main?: unknown;
+  module?: unknown;
+  browser?: unknown;
+  es2015?: unknown;
+  es2020?: unknown;
 }
 
 interface ParsedPackageSpecifier {
@@ -89,11 +94,66 @@ export class DeclarationResolver {
       declaration = await this.#resolvePackage(specifier, directory);
     }
 
-    if (declaration === undefined || this.#preserveSymlinks) {
-      return declaration;
+    return this.#toRealPath(declaration);
+  }
+
+  /**
+   * Resolves a JavaScript file that a bundler has already located to its declaration file. This
+   * supports specifiers that only the bundler can interpret, such as path mappings and the
+   * `imports` field, and packages that are not within a `node_modules` directory.
+   * @param file The absolute path of the JavaScript file.
+   * @param specifier The module specifier that the bundler resolved to the file.
+   * @returns The path of the declaration file, or `undefined` if one is not found.
+   */
+  async resolveFromFile(file: string, specifier: string): Promise<string | undefined> {
+    // A path names the file itself while any other specifier may name the entry point of a package
+    const declaration = isPathSpecifier(specifier)
+      ? ((await this.#resolveFile(file)) ?? (await this.#resolveOwningPackage(file)))
+      : ((await this.#resolveOwningPackage(file, parsePackageSpecifier(specifier))) ??
+        (await this.#resolveFile(file)));
+
+    return this.#toRealPath(declaration);
+  }
+
+  async #toRealPath(declaration: string | undefined): Promise<string | undefined> {
+    return declaration === undefined || this.#preserveSymlinks
+      ? declaration
+      : realpath(declaration);
+  }
+
+  /**
+   * Resolves the declaration file of a package entry point from its JavaScript file. The subpath
+   * of the specifier is used if it names the package; Otherwise, the subpath is found by matching
+   * the file to the entry points that the package defines.
+   */
+  async #resolveOwningPackage(
+    file: string,
+    parsed?: ParsedPackageSpecifier,
+  ): Promise<string | undefined> {
+    let current: string | undefined = dirname(file);
+    while (current !== undefined && basename(current) !== 'node_modules') {
+      const manifest = await this.#readManifest(current);
+      // A nested `package.json` without a name only configures the files within its directory
+      if (typeof manifest?.name === 'string') {
+        if (manifest.name === parsed?.name) {
+          const declaration = await this.#resolvePackageSubpath(current, manifest, parsed.subpath);
+          if (declaration) {
+            return declaration;
+          }
+        }
+
+        const subpath = findPackageSubpath(manifest, toPosixPath(relative(current, file)));
+
+        return subpath === undefined
+          ? undefined
+          : this.#resolvePackageSubpath(current, manifest, subpath);
+      }
+
+      const parent = dirname(current);
+      current = parent === current ? undefined : parent;
     }
 
-    return realpath(declaration);
+    return undefined;
   }
 
   /**
@@ -393,6 +453,78 @@ async function resolveExportTarget(
   }
 
   return undefined;
+}
+
+/**
+ * Finds the subpath that a package uses to expose one of its files.
+ * @param file The path of the file relative to the package with POSIX separators.
+ * @returns The subpath, or `undefined` if the file is not an entry point of the package.
+ */
+function findPackageSubpath(manifest: PackageManifest, file: string): string | undefined {
+  const { exports } = manifest;
+  if (exports === undefined || exports === null) {
+    const { es2020, es2015, browser, module, main = 'index.js' } = manifest;
+    const isEntryPoint = [es2020, es2015, browser, module, main].some((field) => {
+      if (typeof field !== 'string' || !field) {
+        return false;
+      }
+      const path = posix.normalize(field);
+
+      return [path, `${path}.js`, posix.join(path, 'index.js')].includes(file);
+    });
+
+    return isEntryPoint ? '.' : undefined;
+  }
+
+  const target = `./${file}`;
+  if (!isRecord(exports) || !Object.keys(exports).some((key) => key.startsWith('.'))) {
+    return collectExportTargets(exports).includes(target) ? '.' : undefined;
+  }
+
+  let patternSubpath: string | undefined;
+  for (const [key, value] of Object.entries(exports)) {
+    const targets = collectExportTargets(value);
+    if (!key.includes('*')) {
+      if (targets.includes(target)) {
+        return key;
+      }
+      continue;
+    }
+
+    // An exact subpath takes precedence over a pattern regardless of their order
+    if (patternSubpath !== undefined) {
+      continue;
+    }
+    for (const pattern of targets) {
+      const [prefix, suffix, ...rest] = pattern.split('*');
+      if (
+        suffix !== undefined &&
+        rest.length === 0 &&
+        target.length > prefix.length + suffix.length &&
+        target.startsWith(prefix) &&
+        target.endsWith(suffix)
+      ) {
+        const match = target.slice(prefix.length, target.length - suffix.length);
+        patternSubpath = key.replace('*', () => match);
+        break;
+      }
+    }
+  }
+
+  return patternSubpath;
+}
+
+/** Collects every path that an `exports` field target can resolve to under any condition. */
+function collectExportTargets(target: unknown): string[] {
+  if (typeof target === 'string') {
+    return [target];
+  }
+
+  if (Array.isArray(target)) {
+    return target.flatMap(collectExportTargets);
+  }
+
+  return isRecord(target) ? Object.values(target).flatMap(collectExportTargets) : [];
 }
 
 /** Reads a `package.json` file. A file that is missing or is not valid is not a package. */

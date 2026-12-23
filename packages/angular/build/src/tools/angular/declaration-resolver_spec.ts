@@ -533,6 +533,101 @@ describe('DeclarationResolver', () => {
     });
   });
 
+  describe('resolveFromFile', () => {
+    it('finds the subpath of an aliased package from its exports', async () => {
+      await writeFiles({
+        'lib/package.json': {
+          name: 'lib',
+          exports: {
+            './package.json': './package.json',
+            '.': { types: './types/lib.d.ts', default: './fesm2022/lib.mjs' },
+            './http': {
+              types: './types/http.d.ts',
+              node: { import: './fesm2022/http-node.mjs' },
+              default: ['./fesm2022/http.mjs'],
+            },
+            './locales/*': { types: './types/locales/*.d.ts', default: './locales/*.js' },
+          },
+        },
+        'lib/types/lib.d.ts': '',
+        'lib/types/http.d.ts': '',
+        'lib/types/locales/de.d.ts': '',
+      });
+      const resolver = new DeclarationResolver();
+      const file = (path: string) => join(root, 'lib', path);
+
+      expect(await resolver.resolveFromFile(file('fesm2022/lib.mjs'), '@alias')).toBe(
+        file('types/lib.d.ts'),
+      );
+      expect(await resolver.resolveFromFile(file('fesm2022/http.mjs'), '@alias/http')).toBe(
+        file('types/http.d.ts'),
+      );
+      expect(await resolver.resolveFromFile(file('fesm2022/http-node.mjs'), '#http')).toBe(
+        file('types/http.d.ts'),
+      );
+      expect(await resolver.resolveFromFile(file('locales/de.js'), '@alias/de')).toBe(
+        file('types/locales/de.d.ts'),
+      );
+      // Not reachable through the exports of the package
+      expect(
+        await resolver.resolveFromFile(file('fesm2022/_chunk.mjs'), '@alias/chunk'),
+      ).toBeUndefined();
+    });
+
+    it('uses the subpath of the specifier when it names the owning package', async () => {
+      await writeFiles({
+        'lib/package.json': {
+          name: 'lib',
+          exports: {
+            '.': { types: './lib.d.ts', default: './shared.mjs' },
+            './testing': { types: './testing.d.ts', default: './shared.mjs' },
+          },
+        },
+        'lib/lib.d.ts': '',
+        'lib/testing.d.ts': '',
+      });
+
+      expect(
+        await new DeclarationResolver().resolveFromFile(
+          join(root, 'lib', 'shared.mjs'),
+          'lib/testing',
+        ),
+      ).toBe(join(root, 'lib', 'testing.d.ts'));
+    });
+
+    it('uses the entry point fields of a package without exports', async () => {
+      await writeFiles({
+        'lib/package.json': { name: 'lib', module: 'esm/index', types: 'types/index.d.ts' },
+        // Only defines the module format of the directory
+        'lib/esm/package.json': { type: 'module' },
+        'lib/types/index.d.ts': '',
+      });
+
+      expect(
+        await new DeclarationResolver().resolveFromFile(
+          join(root, 'lib', 'esm', 'index.js'),
+          '@alias',
+        ),
+      ).toBe(join(root, 'lib', 'types', 'index.d.ts'));
+    });
+
+    it('uses an adjacent declaration file for a file that is not a package entry point', async () => {
+      await writeFiles({
+        'package.json': { name: 'app' },
+        'src/legacy.d.ts': '',
+      });
+      const resolver = new DeclarationResolver();
+      const file = join(root, 'src', 'legacy.js');
+
+      expect(await resolver.resolveFromFile(file, '../legacy.js')).toBe(
+        join(root, 'src', 'legacy.d.ts'),
+      );
+      expect(await resolver.resolveFromFile(file, '@app/legacy')).toBe(
+        join(root, 'src', 'legacy.d.ts'),
+      );
+    });
+  });
+
   describe('symbolic links', () => {
     beforeEach(async () => {
       // The layout that is used by package managers that link packages from a shared store
