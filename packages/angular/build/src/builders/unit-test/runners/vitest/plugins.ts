@@ -288,7 +288,7 @@ export async function createVitestConfigPlugin(
           include: options.optimizeDepsInclude,
         },
         resolve: {
-          mainFields: ['es2020', 'module', 'main'],
+          mainFields: ['es2020', 'browser', 'module', 'main'],
           preserveSymlinks: options.preserveSymlinks,
         },
       };
