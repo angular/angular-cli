@@ -44,7 +44,6 @@ export { JavaScriptTransformer } from './tools/javascript-transformer';
 
 export function createCompilerPlugin(
   pluginOptions: CompilerPluginOptions & {
-    browserOnlyBuild?: boolean;
     noopTypeScriptCompilation?: boolean;
   },
   styleOptions: BundleStylesheetOptions & { inlineStyleLanguage: string },

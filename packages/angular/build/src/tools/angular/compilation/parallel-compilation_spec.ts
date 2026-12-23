@@ -11,9 +11,8 @@ import { AotCompilation } from './aot-compilation';
 import { initialize } from './parallel-worker';
 
 describe('parallel-worker', () => {
-  it('uses incrementing numeric request IDs for transformStylesheet and handles omitted webWorkerPort in library builds', async () => {
+  it('uses incrementing numeric request IDs for transformStylesheet in library builds', async () => {
     const receivedRequestIds: unknown[] = [];
-    let workerResult: string | undefined;
 
     spyOn(AotCompilation.prototype, 'initialize').and.callFake(async (_tsconfig, hostOptions) => {
       const [style1, style2] = await Promise.all([
@@ -22,8 +21,6 @@ describe('parallel-worker', () => {
       ]);
       expect(style1).toBe('transformed:body {}');
       expect(style2).toBe('transformed:div {}');
-
-      workerResult = hostOptions.processWebWorker('./my.worker', '/src/a.ts');
 
       return {
         compilerOptions: {},
@@ -43,14 +40,12 @@ describe('parallel-worker', () => {
     try {
       const result = await initialize({
         jit: false,
-        browserOnlyBuild: false,
         tsconfig: '/src/tsconfig.lib.json',
         buildType: 'library',
         stylesheetPort: stylesheetChannel.port2,
       });
 
       expect(receivedRequestIds).toEqual([1, 2]);
-      expect(workerResult).toBe('./my.worker');
       expect(result.referencedFiles).toEqual(['/src/a.ts']);
     } finally {
       stylesheetChannel.port1.close();
