@@ -164,3 +164,65 @@ export function transformCompilerOptions(
     warnings,
   };
 }
+
+/**
+ * Validates that the compiler options and build configuration are supported by transform
+ * compilation mode. Throws an error describing every unsupported setting and how to resolve it.
+ */
+export function assertTransformCompilationSupported(
+  compilerOptions: {
+    isolatedModules?: boolean;
+    emitDecoratorMetadata?: boolean;
+    externalRuntimeStyles?: boolean;
+  },
+  overrides?: Pick<CompilerOptionOverrides, 'instrumentForCoverage' | 'externalRuntimeStyles'>,
+  buildType: 'application' | 'library' = 'application',
+): void {
+  const issues: string[] = [];
+
+  if (buildType === 'library') {
+    issues.push(
+      'Library builds are not supported because transform compilation mode does not emit ' +
+        'TypeScript declaration files. Use AOT compilation mode instead.',
+    );
+  }
+
+  if (!compilerOptions.isolatedModules) {
+    issues.push(
+      `The TypeScript 'isolatedModules' compiler option must be enabled. ` +
+        `Set "isolatedModules": true in the project's tsconfig.`,
+    );
+  }
+
+  if (compilerOptions.emitDecoratorMetadata) {
+    issues.push(
+      `The TypeScript 'emitDecoratorMetadata' compiler option is not supported. ` +
+        `Remove 'emitDecoratorMetadata' or set it to false in the project's tsconfig.`,
+    );
+  }
+
+  if (overrides?.instrumentForCoverage) {
+    issues.push(
+      'Code coverage instrumentation is not supported because transform compilation mode emits ' +
+        'TypeScript rather than JavaScript. Disable code coverage or use AOT compilation mode.',
+    );
+  }
+
+  if (overrides?.externalRuntimeStyles ?? compilerOptions.externalRuntimeStyles) {
+    issues.push(
+      'External runtime component stylesheets are not supported. ' +
+        `Unset 'NG_HMR_CSTYLES' or use AOT compilation mode.`,
+    );
+  }
+
+  if (issues.length === 1) {
+    throw new Error(`Transform compilation mode is not supported: ${issues[0]}`);
+  }
+
+  if (issues.length > 1) {
+    throw new Error(
+      `Transform compilation mode is not supported with the current configuration:\n` +
+        issues.map((issue) => `- ${issue}`).join('\n'),
+    );
+  }
+}
