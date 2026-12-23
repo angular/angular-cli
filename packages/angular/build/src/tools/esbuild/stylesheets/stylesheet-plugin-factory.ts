@@ -400,6 +400,11 @@ async function compileString(
         typeof resultMessage['dir'] === 'string' &&
         typeof resultMessage['glob'] === 'string'
       ) {
+        // Watch the directory itself so that files added to it later (or moved into it)
+        // invalidate this stylesheet. The glob only covers files that exist right now.
+        loadResult.watchDirs ??= [];
+        loadResult.watchDirs.push(resultMessage['dir']);
+
         loadResult.watchFiles ??= [];
         const dependencies = await glob(resultMessage['glob'], {
           absolute: true,
