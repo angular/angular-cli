@@ -165,8 +165,10 @@ export async function augmentIndexHtml(
 
   // Emit an integrity-only import map so the browser can validate lazy chunks
   // resolved via dynamic `import()` (which otherwise carry no SRI metadata).
-  // The block is placed first inside `<head>` so it precedes any module
-  // script, as required by the import-map spec.
+  // Relative URLs in the block are resolved with the base URL in effect when the
+  // browser parses it, so it is placed right after the `<base>` tag, or first inside
+  // `<head>` if there is none. This way it also precedes any module script, as
+  // required by the import-map spec.
   if (sri && chunksIntegrity?.size) {
     const integrity: Record<string, string> = {};
     // Stable iteration order for reproducible builds.
@@ -261,9 +263,11 @@ export async function augmentIndexHtml(
           break;
         case 'head':
           // Base href should be added before any link, meta tags
-          if (!baseTagExists && isString(baseHref)) {
+          if (!baseTagExists) {
             rewriter.emitStartTag(tag);
-            rewriter.emitRaw(`<base href="${baseHref}">`);
+            if (isString(baseHref)) {
+              rewriter.emitRaw(`<base href="${baseHref}">`);
+            }
             if (subResourceIntegrityTag) {
               rewriter.emitRaw(subResourceIntegrityTag);
             }
@@ -277,11 +281,12 @@ export async function augmentIndexHtml(
             updateAttribute(tag, 'href', baseHref);
           }
 
+          rewriter.emitStartTag(tag);
           if (subResourceIntegrityTag) {
             rewriter.emitRaw(subResourceIntegrityTag);
           }
 
-          break;
+          return;
         case 'link':
           if (readAttribute(tag, 'rel') === 'preconnect') {
             const href = readAttribute(tag, 'href');

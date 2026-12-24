@@ -475,6 +475,46 @@ describe('augment-index-html', () => {
     });
   });
 
+  it('should add the importmap after an existing base tag', async () => {
+    const { content } = await augmentIndexHtml({
+      ...indexGeneratorOptions,
+      html: '<html><head><base href="/"></head><body></body></html>',
+      baseHref: undefined,
+      sri: true,
+      chunksIntegrity: new Map([['lazy.js', 'sha384-abc']]),
+    });
+
+    expect(content).toEqual(oneLineHtml`
+      <html>
+        <head>
+          <base href="/">
+          <script type="importmap">{"integrity":{"./lazy.js":"sha384-abc"}}</script>
+        </head>
+        <body>
+        </body>
+      </html>
+    `);
+  });
+
+  it('should add the importmap when there is no base tag and no base href', async () => {
+    const { content } = await augmentIndexHtml({
+      ...indexGeneratorOptions,
+      baseHref: undefined,
+      sri: true,
+      chunksIntegrity: new Map([['lazy.js', 'sha384-abc']]),
+    });
+
+    expect(content).toEqual(oneLineHtml`
+      <html>
+        <head>
+          <script type="importmap">{"integrity":{"./lazy.js":"sha384-abc"}}</script>
+        </head>
+        <body>
+        </body>
+      </html>
+    `);
+  });
+
   it('should add image domain preload tags', async () => {
     const imageDomains = ['https://www.example.com', 'https://www.example2.com'];
     const { content, warnings } = await augmentIndexHtml({
