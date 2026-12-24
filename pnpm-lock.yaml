@@ -637,8 +637,8 @@ importers:
         specifier: 10.0.0
         version: 10.0.0(@types/node@22.20.8)
       '@listr2/prompt-adapter-inquirer':
-        specifier: 4.3.4
-        version: 4.3.4(@inquirer/prompts@10.0.0(@types/node@22.20.8))(@types/node@22.20.8)(listr2@11.4.1)
+        specifier: 5.0.3
+        version: 5.0.3(@inquirer/prompts@10.0.0(@types/node@22.20.8))(@types/node@22.20.8)(listr2@11.4.1)
       '@modelcontextprotocol/server':
         specifier: 2.5.0
         version: 2.5.0
@@ -2747,12 +2747,12 @@ packages:
   '@leichtgewicht/ip-codec@2.0.5':
     resolution: {integrity: sha512-Vo+PSpZG2/fmgmiNzYK9qWRh8h/CHrwD0mo1h1DzL4yzHNSfWYujGTYsWGreD000gcgmZ7K4Ys6Tx9TxtsKdDw==}
 
-  '@listr2/prompt-adapter-inquirer@4.3.4':
-    resolution: {integrity: sha512-YUVWxHCRhhWkViokqbhCZDNrQ8aZ9q5Rh7XfZXWJGb60AtNvE17zceQl3f8MnGZyLonQdxo4vyWlQn/LVZuNRg==}
-    engines: {node: '>=22.13.0'}
+  '@listr2/prompt-adapter-inquirer@5.0.3':
+    resolution: {integrity: sha512-bKwpMl3J106JkHBfxOMjH9jc4Veffaai4WKsru0HklgmVta6t1ErP5eZUDO1xzFkj9hxur+hBc/pixiQvH9Z1A==}
+    engines: {node: ^22.24.0 || ^24.24.0 || >=26.15.0}
     peerDependencies:
-      '@inquirer/prompts': '>= 3 < 9'
-      listr2: ^11.0.0
+      '@inquirer/prompts': '>= 3 < 11'
+      listr2: ^12.0.0
 
   '@lmdb/lmdb-darwin-arm64@3.5.12':
     resolution: {integrity: sha512-2Z9xQ2xSdvotoJ1rgCeUAZgksBHvW7sPwjf/bNTua9vqxthJrRKMduGgvy8xpJ8Go9VxpuxftySsrzzvHFhxpQ==}
@@ -10541,10 +10541,6 @@ snapshots:
     optionalDependencies:
       '@types/node': 22.20.8
 
-  '@inquirer/type@4.3.2(@types/node@22.20.8)':
-    optionalDependencies:
-      '@types/node': 22.20.8
-
   '@inquirer/type@4.3.2(@types/node@24.19.5)':
     optionalDependencies:
       '@types/node': 24.19.5
@@ -10741,10 +10737,10 @@ snapshots:
 
   '@leichtgewicht/ip-codec@2.0.5': {}
 
-  '@listr2/prompt-adapter-inquirer@4.3.4(@inquirer/prompts@10.0.0(@types/node@22.20.8))(@types/node@22.20.8)(listr2@11.4.1)':
+  '@listr2/prompt-adapter-inquirer@5.0.3(@inquirer/prompts@10.0.0(@types/node@22.20.8))(@types/node@22.20.8)(listr2@11.4.1)':
     dependencies:
       '@inquirer/prompts': 10.0.0(@types/node@22.20.8)
-      '@inquirer/type': 4.3.2(@types/node@22.20.8)
+      '@inquirer/type': 5.1.0(@types/node@22.20.8)
       listr2: 11.4.1
     transitivePeerDependencies:
       - '@types/node'

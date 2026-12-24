@@ -21,7 +21,7 @@
     "@angular-devkit/core": "workspace:0.0.0-PLACEHOLDER",
     "@angular-devkit/schematics": "workspace:0.0.0-PLACEHOLDER",
     "@inquirer/prompts": "10.0.0",
-    "@listr2/prompt-adapter-inquirer": "4.3.4",
+    "@listr2/prompt-adapter-inquirer": "5.0.3",
     "@modelcontextprotocol/server": "2.5.0",
     "@schematics/angular": "workspace:0.0.0-PLACEHOLDER",
     "jsonc-parser": "3.3.1",
