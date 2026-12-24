@@ -245,7 +245,7 @@ export async function augmentIndexHtml(
 
   const dir = lang ? await getLanguageDirection(lang, warnings) : undefined;
   const { rewriter, transformedContent } = await htmlRewritingStream(html);
-  const baseTagExists = html.includes('<base');
+  const baseTagExists = /<base[\s/>]/i.test(html);
   const foundPreconnects = new Set<string>();
 
   rewriter

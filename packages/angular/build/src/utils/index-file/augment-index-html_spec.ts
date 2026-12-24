@@ -515,6 +515,27 @@ describe('augment-index-html', () => {
     `);
   });
 
+  it('should not mistake a custom element for a base tag', async () => {
+    const { content } = await augmentIndexHtml({
+      ...indexGeneratorOptions,
+      html: '<html><head></head><body><base-root></base-root></body></html>',
+      sri: true,
+      chunksIntegrity: new Map([['lazy.js', 'sha384-abc']]),
+    });
+
+    expect(content).toEqual(oneLineHtml`
+      <html>
+        <head>
+          <base href="/">
+          <script type="importmap">{"integrity":{"./lazy.js":"sha384-abc"}}</script>
+        </head>
+        <body>
+          <base-root></base-root>
+        </body>
+      </html>
+    `);
+  });
+
   it('should add image domain preload tags', async () => {
     const imageDomains = ['https://www.example.com', 'https://www.example2.com'];
     const { content, warnings } = await augmentIndexHtml({
