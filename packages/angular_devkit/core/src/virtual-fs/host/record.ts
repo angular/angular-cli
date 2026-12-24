@@ -25,7 +25,7 @@ import {
   PathIsDirectoryException,
   UnknownException,
 } from '../../exception';
-import { Path, PathFragment } from '../path';
+import { NormalizedRoot, NormalizedSep, Path, PathFragment } from '../path';
 import {
   FileBuffer,
   Host,
@@ -256,7 +256,8 @@ export class CordHost extends SimpleMemoryHost {
   }
 
   override delete(path: Path): Observable<void> {
-    if (this._exists(path)) {
+    // Deleting the root directory is not supported and results in the exception below.
+    if (this._isFile(path) || path === NormalizedRoot) {
       if (this._filesToCreate.has(path)) {
         this._filesToCreate.delete(path);
       } else if (this._filesToOverwrite.has(path)) {
@@ -279,15 +280,53 @@ export class CordHost extends SimpleMemoryHost {
     } else {
       return this._back.exists(path).pipe(
         switchMap((exists) => {
-          if (exists) {
-            this._filesToDelete.add(path);
-
-            return of<void>();
-          } else {
+          if (!exists && !this._exists(path)) {
             return throwError(new FileDoesNotExistException(path));
           }
+
+          this._discardChangesInside(path);
+          if (exists) {
+            this._filesToDelete.add(path);
+          }
+
+          return super.delete(path);
         }),
       );
+    }
+  }
+
+  /**
+   * Discards the changes recorded for files inside a directory that is about to be deleted.
+   * Files that were moved out of the directory are kept.
+   */
+  private _discardChangesInside(directory: Path): void {
+    const isInside = (path: Path) => path.startsWith(directory + NormalizedSep);
+
+    for (const files of [this._filesToCreate, this._filesToOverwrite]) {
+      for (const path of files) {
+        if (isInside(path)) {
+          files.delete(path);
+        }
+      }
+    }
+
+    for (const [from, to] of this._filesToRename) {
+      if (!isInside(from) && !isInside(to)) {
+        continue;
+      }
+
+      this._filesToRename.delete(from);
+      this._filesToRenameRevert.delete(to);
+
+      if (!isInside(to)) {
+        // Deletions are committed before renames, so the original file would already be gone.
+        // Create the file at its new location instead.
+        this._filesToOverwrite.delete(to);
+        this._filesToCreate.add(to);
+      } else if (!isInside(from)) {
+        // The file was moved into the directory. Delete the original file.
+        this._filesToDelete.add(from);
+      }
     }
   }
 
