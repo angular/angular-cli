@@ -592,8 +592,11 @@ export default class UpdateCommandModule extends CommandModule<UpdateCommandArgs
         title: 'Installing packages',
         async task() {
           try {
+            // This is the final install of the user's project, so lifecycle scripts
+            // (such as a root `postinstall`) must run as they would for a normal install.
             await packageManager.install({
               ignorePeerDependencies,
+              ignoreScripts: false,
             });
           } catch (e) {
             throw new CommandError('Unable to install packages');
