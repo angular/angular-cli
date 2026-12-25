@@ -22,6 +22,7 @@ interface AngularMemoryPluginOptions {
   templateUpdates?: ReadonlyMap<string, string>;
   external?: string[];
   disableViteTransport?: boolean;
+  disableSourceMaps?: boolean;
 }
 
 const ANGULAR_PREFIX = '/@ng/';
@@ -31,7 +32,7 @@ const FILE_PROTOCOL = 'file:';
 export async function createAngularMemoryPlugin(
   options: AngularMemoryPluginOptions,
 ): Promise<Vite.Plugin> {
-  const { virtualProjectRoot, outputFiles, external } = options;
+  const { virtualProjectRoot, outputFiles, external, disableSourceMaps } = options;
   const { normalizePath } = (await import('vite' as string)) as typeof Vite;
 
   return {
@@ -100,6 +101,11 @@ export async function createAngularMemoryPlugin(
       }
 
       const mapContents = outputFiles.get(relativeFile + '.map')?.contents;
+      if (!mapContents && disableSourceMaps) {
+        // An empty map prevents Vite from injecting its own fallback inline source map.
+        return { code: decodeUtf8(codeContents), map: { mappings: '' } };
+      }
+
       const strippedContents = mapContents ? removeSourceMappingURL(codeContents) : codeContents;
 
       return {
