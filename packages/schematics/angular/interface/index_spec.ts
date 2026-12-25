@@ -45,12 +45,12 @@ describe('Interface Schematic', () => {
 
   it('should create one file', async () => {
     const tree = await schematicRunner.runSchematic('interface', defaultOptions, appTree);
-    expect(tree.files).toContain('/projects/bar/src/app/foo.ts');
+    expect(tree.files).toContain('/projects/bar/src/foo.ts');
   });
 
   it('should create an interface named "Foo"', async () => {
     const tree = await schematicRunner.runSchematic('interface', defaultOptions, appTree);
-    const fileContent = tree.readContent('/projects/bar/src/app/foo.ts');
+    const fileContent = tree.readContent('/projects/bar/src/foo.ts');
     expect(fileContent).toMatch(/export interface Foo/);
   });
 
@@ -58,7 +58,13 @@ describe('Interface Schematic', () => {
     const options = { ...defaultOptions, type: 'model' };
 
     const tree = await schematicRunner.runSchematic('interface', options, appTree);
-    expect(tree.files).toContain('/projects/bar/src/app/foo.model.ts');
+    expect(tree.files).toContain('/projects/bar/src/foo.model.ts');
+  });
+
+  it('should create nested paths under sourceRoot not src/app', async () => {
+    const options = { ...defaultOptions, name: 'shared/ContentBlock' };
+    const tree = await schematicRunner.runSchematic('interface', options, appTree);
+    expect(tree.files).toContain('/projects/bar/src/shared/content-block.ts');
   });
 
   it('should respect the sourceRoot value', async () => {
@@ -66,6 +72,6 @@ describe('Interface Schematic', () => {
     config.projects.bar.sourceRoot = 'projects/bar/custom';
     appTree.overwrite('/angular.json', JSON.stringify(config, null, 2));
     appTree = await schematicRunner.runSchematic('interface', defaultOptions, appTree);
-    expect(appTree.files).toContain('/projects/bar/custom/app/foo.ts');
+    expect(appTree.files).toContain('/projects/bar/custom/foo.ts');
   });
 });
