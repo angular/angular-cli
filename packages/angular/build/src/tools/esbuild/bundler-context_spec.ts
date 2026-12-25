@@ -101,6 +101,53 @@ describe('BundlerContext', () => {
       expect(loadCache.get('file:/workspace/src/app.css')).toBeUndefined();
     });
 
+    if (process.platform === 'win32') {
+      it('should rebuild when a watched dependency has a differently cased drive letter', async () => {
+        const workspaceDir = await mkdtemp(join(tempRoot, 'drive-letter-'));
+        await writeFile(join(workspaceDir, 'main.mjs'), '');
+
+        const libraryPath = 'd:\\linked-library\\fesm2022\\library.mjs';
+        let contents = 'console.log("before");';
+        const context = new BundlerContext(workspaceDir, true, (loadCache) => ({
+          absWorkingDir: workspaceDir,
+          bundle: true,
+          entryPoints: ['main.mjs'],
+          plugins: [
+            {
+              name: 'test-linked-library',
+              setup(build) {
+                build.onLoad(
+                  { filter: /main\.mjs$/ },
+                  createCachedLoad(loadCache, () => ({
+                    contents,
+                    loader: 'js',
+                    watchFiles: [libraryPath],
+                  })),
+                );
+              },
+            },
+          ],
+        }));
+
+        try {
+          const initial = await context.bundle();
+          assert(!initial.errors);
+          expect(initial.outputFiles[0].text).toContain('before');
+
+          contents = 'console.log("after");';
+          expect(
+            context.invalidate(new Set(['D:\\linked-library\\fesm2022\\library.mjs'])),
+          ).toBeTrue();
+
+          const rebuilt = await context.bundle();
+          assert(!rebuilt.errors);
+          expect(rebuilt.outputFiles[0].text).toContain('after');
+        } finally {
+          await context.dispose();
+        }
+      });
+    }
+
     it('should not invalidate unrelated contexts sharing a load cache', async () => {
       const workspaceDir = await mkdtemp(join(tempRoot, 'shared-cache-'));
       const compAPath = join(workspaceDir, 'comp-a.css');
