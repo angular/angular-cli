@@ -129,7 +129,8 @@ export function transformCompilerOptions(
     compilerOptions.moduleResolution === typeScript.ModuleResolutionKind.Bundler ||
     compilerOptions.module === typeScript.ModuleKind.Preserve
   ) {
-    compilerOptions.customConditions = overrides?.customConditions;
+    compilerOptions.customConditions =
+      overrides?.customConditions ?? compilerOptions.customConditions;
   }
 
   return {
