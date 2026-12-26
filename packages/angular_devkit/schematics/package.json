@@ -35,7 +35,7 @@
   "dependencies": {
     "@angular-devkit/core": "workspace:0.0.0-PLACEHOLDER",
     "jsonc-parser": "3.3.1",
-    "magic-string": "1.5.0",
+    "magic-string": "1.5.3",
     "ora": "10.0.0",
     "rxjs": "7.8.2"
   }
