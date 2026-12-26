@@ -475,6 +475,108 @@ describe('augment-index-html', () => {
     });
   });
 
+  it('should add the importmap after an existing base tag', async () => {
+    const { content } = await augmentIndexHtml({
+      ...indexGeneratorOptions,
+      html: '<html><head><base href="/"></head><body></body></html>',
+      baseHref: undefined,
+      sri: true,
+      chunksIntegrity: new Map([['lazy.js', 'sha384-abc']]),
+    });
+
+    expect(content).toEqual(oneLineHtml`
+      <html>
+        <head>
+          <base href="/">
+          <script type="importmap">{"integrity":{"./lazy.js":"sha384-abc"}}</script>
+        </head>
+        <body>
+        </body>
+      </html>
+    `);
+  });
+
+  it('should add the importmap when there is no base tag and no base href', async () => {
+    const { content } = await augmentIndexHtml({
+      ...indexGeneratorOptions,
+      baseHref: undefined,
+      sri: true,
+      chunksIntegrity: new Map([['lazy.js', 'sha384-abc']]),
+    });
+
+    expect(content).toEqual(oneLineHtml`
+      <html>
+        <head>
+          <script type="importmap">{"integrity":{"./lazy.js":"sha384-abc"}}</script>
+        </head>
+        <body>
+        </body>
+      </html>
+    `);
+  });
+
+  it('should not mistake a custom element for a base tag', async () => {
+    const { content } = await augmentIndexHtml({
+      ...indexGeneratorOptions,
+      html: '<html><head></head><body><base-root></base-root></body></html>',
+      sri: true,
+      chunksIntegrity: new Map([['lazy.js', 'sha384-abc']]),
+    });
+
+    expect(content).toEqual(oneLineHtml`
+      <html>
+        <head>
+          <base href="/">
+          <script type="importmap">{"integrity":{"./lazy.js":"sha384-abc"}}</script>
+        </head>
+        <body>
+          <base-root></base-root>
+        </body>
+      </html>
+    `);
+  });
+
+  it('should ignore base tags in comments when adding the base href and importmap', async () => {
+    const { content } = await augmentIndexHtml({
+      ...indexGeneratorOptions,
+      html: '<html><head><!--<base href="/old/">--></head><body></body></html>',
+      sri: true,
+      chunksIntegrity: new Map([['lazy.js', 'sha384-abc']]),
+    });
+
+    expect(content).toEqual(oneLineHtml`
+      <html>
+        <head>
+          <base href="/">
+          <script type="importmap">{"integrity":{"./lazy.js":"sha384-abc"}}</script>
+          <!--<base href="/old/">-->
+        </head>
+        <body></body>
+      </html>
+    `);
+  });
+
+  it('should emit the importmap once after the first base with an href', async () => {
+    const { content } = await augmentIndexHtml({
+      ...indexGeneratorOptions,
+      html: '<html><head><base target="_blank"><base href="/app/"></head><body></body></html>',
+      baseHref: undefined,
+      sri: true,
+      chunksIntegrity: new Map([['lazy.js', 'sha384-abc']]),
+    });
+
+    expect(content).toEqual(oneLineHtml`
+      <html>
+        <head>
+          <base target="_blank">
+          <base href="/app/">
+          <script type="importmap">{"integrity":{"./lazy.js":"sha384-abc"}}</script>
+        </head>
+        <body></body>
+      </html>
+    `);
+  });
+
   it('should add image domain preload tags', async () => {
     const imageDomains = ['https://www.example.com', 'https://www.example2.com'];
     const { content, warnings } = await augmentIndexHtml({
