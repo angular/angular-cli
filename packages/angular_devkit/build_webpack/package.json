@@ -22,8 +22,8 @@
   "devDependencies": {
     "@angular-devkit/core": "workspace:0.0.0-PLACEHOLDER",
     "@ngtools/webpack": "workspace:0.0.0-PLACEHOLDER",
-    "webpack": "5.113.0",
-    "webpack-dev-server": "6.4.0"
+    "webpack": "5.114.4",
+    "webpack-dev-server": "6.4.1"
   },
   "peerDependencies": {
     "webpack": "^5.30.0",
