@@ -159,6 +159,7 @@ export async function augmentIndexHtml(
     scriptTags.push(`<script ${attrs.join(' ')}></script>`);
   }
 
+  let baseTagToInsert = isString(baseHref) ? `<base href="${baseHref}">` : '';
   let subResourceIntegrityTag: string | undefined;
   let headerLinkTags: string[] = [];
   let bodyLinkTags: string[] = [];
@@ -166,9 +167,8 @@ export async function augmentIndexHtml(
   // Emit an integrity-only import map so the browser can validate lazy chunks
   // resolved via dynamic `import()` (which otherwise carry no SRI metadata).
   // Relative URLs in the block are resolved with the base URL in effect when the
-  // browser parses it, so it is placed right after the `<base>` tag, or first inside
-  // `<head>` if there is none. This way it also precedes any module script, as
-  // required by the import-map spec.
+  // browser parses it. Place it after the first `<base href>`, or first inside
+  // `<head>` if there is none, before any module scripts.
   if (sri && chunksIntegrity?.size) {
     const integrity: Record<string, string> = {};
     // Stable iteration order for reproducible builds.
@@ -245,7 +245,6 @@ export async function augmentIndexHtml(
 
   const dir = lang ? await getLanguageDirection(lang, warnings) : undefined;
   const { rewriter, transformedContent } = await htmlRewritingStream(html);
-  const baseTagExists = /<base[\s/>]/i.test(html);
   const foundPreconnects = new Set<string>();
 
   rewriter
@@ -261,29 +260,17 @@ export async function augmentIndexHtml(
             updateAttribute(tag, 'dir', dir);
           }
           break;
-        case 'head':
-          // Base href should be added before any link, meta tags
-          if (!baseTagExists) {
-            rewriter.emitStartTag(tag);
-            if (isString(baseHref)) {
-              rewriter.emitRaw(`<base href="${baseHref}">`);
-            }
-            if (subResourceIntegrityTag) {
-              rewriter.emitRaw(subResourceIntegrityTag);
-            }
-
-            return;
-          }
-          break;
         case 'base':
           // Adjust base href if specified
           if (isString(baseHref)) {
             updateAttribute(tag, 'href', baseHref);
+            baseTagToInsert = '';
           }
 
           rewriter.emitStartTag(tag);
-          if (subResourceIntegrityTag) {
+          if (subResourceIntegrityTag && readAttribute(tag, 'href') !== undefined) {
             rewriter.emitRaw(subResourceIntegrityTag);
+            subResourceIntegrityTag = undefined;
           }
 
           return;
@@ -338,7 +325,10 @@ export async function augmentIndexHtml(
       rewriter.emitEndTag(tag);
     });
 
-  const content = await transformedContent();
+  // Without a base href, insert the remaining tags before any other head content.
+  const rewritten = await transformedContent();
+  const headTags = baseTagToInsert + (subResourceIntegrityTag ?? '');
+  const content = headTags ? await prependToHead(rewritten, headTags) : rewritten;
 
   return {
     content:
@@ -349,6 +339,21 @@ export async function augmentIndexHtml(
     warnings,
     errors,
   };
+}
+
+async function prependToHead(html: string, tags: string): Promise<string> {
+  // Find the actual head in the rewritten HTML, ignoring comments and script text.
+  const { rewriter, transformedContent } = await htmlRewritingStream(html);
+  let offset: number | undefined;
+  rewriter.on('startTag', (tag) => {
+    if (tag.tagName === 'head') {
+      offset = tag.sourceCodeLocation?.endOffset;
+      rewriter.stop();
+    }
+  });
+  await transformedContent();
+
+  return offset === undefined ? html : html.slice(0, offset) + tags + html.slice(offset);
 }
 
 function generateSriAttributes(content: string): string {
