@@ -139,8 +139,11 @@ export class LocalDevserver implements Devserver {
       this.latestBuildLogStartIndex = this.serverLogs.length - 1;
     } else if (BUILD_END_MESSAGES.some((message) => log.startsWith(message))) {
       this.buildInProgress = false;
-      // We consider everything except a specific failure message to be a success.
-      this.latestBuildStatus = log.startsWith(BUILD_FAILED_MESSAGE) ? 'failure' : 'success';
+      if (log.startsWith(BUILD_FAILED_MESSAGE)) {
+        this.latestBuildStatus = 'failure';
+      } else if (!log.startsWith(WAITING_FOR_CHANGES_MESSAGE)) {
+        this.latestBuildStatus = 'success';
+      }
     }
   }
 
