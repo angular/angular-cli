@@ -6,6 +6,9 @@
  * found in the LICENSE file at https://angular.dev/license
  */
 
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ServerSsrMode } from '../../../tools/vite/plugins';
 import { Platform } from '../../application/schema';
 import type { JavaScriptTransformer } from '../internal';
@@ -102,5 +105,41 @@ describe('setupServer', () => {
     const config = await createConfig(ServerSsrMode.InternalSsrMiddleware);
 
     expect(config.ssr?.resolve?.conditions).toEqual(conditions.server);
+  });
+
+  it('should allow serving the workspace node_modules directory', async () => {
+    const config = await createConfig(ServerSsrMode.NoSsr);
+
+    expect(config.server?.fs?.allow).toContain(join(serverOptions.workspaceRoot, 'node_modules'));
+  });
+
+  it('should allow serving hoisted node_modules from a parent workspace root', async () => {
+    const monorepoRoot = await mkdtemp(join(tmpdir(), 'angular-cli-dev-server-monorepo-'));
+    const workspaceRoot = join(monorepoRoot, 'app');
+    try {
+      await mkdir(workspaceRoot, { recursive: true });
+      await writeFile(join(monorepoRoot, 'lerna.json'), '{}');
+      await writeFile(join(workspaceRoot, 'package.json'), '{}');
+
+      const config = await setupServer(
+        { ...serverOptions, workspaceRoot, projectRoot: workspaceRoot },
+        new Map(),
+        new Map(),
+        undefined,
+        externalMetadata,
+        ServerSsrMode.NoSsr,
+        {} as JavaScriptTransformer,
+        ['es2022'],
+        new Map(),
+        new Map(),
+        undefined,
+        conditions,
+        undefined,
+      );
+
+      expect(config.server?.fs?.allow).toContain(join(monorepoRoot, 'node_modules'));
+    } finally {
+      await rm(monorepoRoot, { recursive: true, force: true });
+    }
   });
 });

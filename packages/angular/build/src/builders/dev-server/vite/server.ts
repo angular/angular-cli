@@ -40,6 +40,14 @@ async function createServerConfig(
     serverOptions.workspaceRoot,
     serverOptions.proxyConfig,
   );
+  const { searchForWorkspaceRoot } = (await import('vite' as string)) as typeof Vite;
+
+  // In monorepo setups, `node_modules` can be hoisted to a workspace root that is a parent of
+  // the Angular workspace root.
+  const hoistedNodeModules = join(
+    searchForWorkspaceRoot(serverOptions.workspaceRoot),
+    'node_modules',
+  );
 
   // Files used for SSR warmup.
   let ssrFiles: string[] | undefined;
@@ -77,9 +85,11 @@ async function createServerConfig(
       // The first two are required for Vite to function in prebundling mode (the default) and to load
       // the Vite client-side code for browser reloading. These would be available by default but when
       // the `allow` option is explicitly configured, they must be included manually.
+      // The hoisted `node_modules` of a parent monorepo workspace root is also included to support
+      // monorepo setups where `node_modules` is not located within the Angular workspace root.
       allow: [
         cacheDir,
-        join(serverOptions.workspaceRoot, 'node_modules'),
+        ...new Set([join(serverOptions.workspaceRoot, 'node_modules'), hoistedNodeModules]),
         ...[...assets.values()].map(({ source }) => source),
       ],
     },
