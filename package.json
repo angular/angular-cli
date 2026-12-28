@@ -120,7 +120,7 @@
     "magic-string": "1.5.0",
     "prettier": "^3.0.0",
     "puppeteer": "26.2.0",
-    "quicktype-core": "26.0.0",
+    "quicktype-core": "27.0.0",
     "rollup": "4.71.1",
     "rollup-plugin-dts": "6.5.1",
     "rollup-plugin-sourcemaps2": "0.5.10",
