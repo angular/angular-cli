@@ -59,6 +59,11 @@ export interface Devserver {
   isBuilding(): boolean;
 
   /**
+   * Whether the `ng serve` process is still running.
+   */
+  isRunning(): boolean;
+
+  /**
    * `ng serve` port to use.
    */
   port: number;
@@ -127,6 +132,9 @@ export class LocalDevserver implements Devserver {
 
     this.devserverProcess.on('close', () => {
       this.stop();
+      // `ng serve` isn't expected to exit on its own, so report it as a failed build.
+      this.buildInProgress = false;
+      this.latestBuildStatus = 'failure';
     });
     this.buildInProgress = true;
   }
@@ -162,6 +170,10 @@ export class LocalDevserver implements Devserver {
 
   isBuilding() {
     return this.buildInProgress;
+  }
+
+  isRunning() {
+    return this.devserverProcess !== null;
   }
 }
 

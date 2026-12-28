@@ -54,7 +54,7 @@ export async function startDevserver(input: DevserverStartToolInput, context: Mc
   const key = getDevserverKey(workspacePath, projectName);
 
   let devserver = context.devservers.get(key);
-  if (devserver) {
+  if (devserver?.isRunning()) {
     return createStructuredContentOutput({
       message: `Development server for project '${projectName}' is already running.`,
       address: localhostAddress(devserver.port),
