@@ -138,6 +138,78 @@ getSpy().and.callThrough();`,
       expected: `vi.spyOn(service, 'myMethod').mockImplementation(() => { throw new Error('Custom Error') });`,
     },
     {
+      description: 'should keep wrapping a template string passed to .and.throwError() in an Error',
+      input: 'spyOn(service, "myMethod").and.throwError(`Failed ${id}`);',
+      expected:
+        'vi.spyOn(service, "myMethod").mockImplementation(() => { throw new Error(`Failed ${id}`) });',
+    },
+    {
+      description:
+        'should keep wrapping a concatenated string passed to .and.throwError() in an Error',
+      input: `spyOn(service, 'myMethod').and.throwError('Failed ' + id);`,
+      expected: `vi.spyOn(service, 'myMethod').mockImplementation(() => { throw new Error('Failed ' + id) });`,
+    },
+    {
+      description: 'should throw a type-asserted error passed to .and.throwError() as it is',
+      input: `spyOn(service, 'myMethod').and.throwError(new CustomError(404) as any);`,
+      expected: `vi.spyOn(service, 'myMethod').mockImplementation(() => { throw new CustomError(404) as any });`,
+    },
+    {
+      description: 'should throw an object literal passed to .and.throwError() as it is',
+      input: `spyOn(service, 'myMethod').and.throwError({ status: 404 } as HttpErrorResponse);`,
+      expected: `vi.spyOn(service, 'myMethod').mockImplementation(() => { throw { status: 404 } as HttpErrorResponse });`,
+    },
+    {
+      description:
+        'should wrap a variable passed to .and.throwError() in an Error only if it is a string',
+      input: `spyOn(service, 'myMethod').and.throwError(failure);`,
+      expected: `vi.spyOn(service, 'myMethod').mockImplementation(() => {
+        throw typeof failure === 'string' ? new Error(failure) : failure;
+      });`,
+    },
+    {
+      description: 'should evaluate any other expression passed to .and.throwError() once per call',
+      input: `spyOn(service, 'myMethod').and.throwError(createFailure());`,
+      expected: `vi.spyOn(service, 'myMethod').mockImplementation(() => {
+        const error = createFailure();
+        throw typeof error === 'string' ? new Error(error) : error;
+      });`,
+    },
+    {
+      description: 'should not shadow an existing "error" variable used in .and.throwError()',
+      input: `spyOn(service, 'myMethod').and.throwError(error.message);`,
+      expected: `vi.spyOn(service, 'myMethod').mockImplementation(() => {
+        const error_1 = error.message;
+        throw typeof error_1 === 'string' ? new Error(error_1) : error_1;
+      });`,
+    },
+    {
+      description: 'should keep a spread argument passed to .and.throwError() in an Error',
+      input: `spyOn(service, 'myMethod').and.throwError(...args);`,
+      expected: `vi.spyOn(service, 'myMethod').mockImplementation(() => { throw new Error(...args) });`,
+    },
+    {
+      description:
+        'should not add a line break after throw for a commented .and.throwError() value',
+      input: `spyOn(service, 'myMethod').and.throwError(
+        // The server is down.
+        { status: 503 },
+      );`,
+      expected: `vi.spyOn(service, 'myMethod').mockImplementation(() => {
+        throw (
+          // The server is down.
+          { status: 503 }
+        );
+      });`,
+    },
+    {
+      description: 'should not repeat the comment of a variable passed to .and.throwError()',
+      input: `spyOn(service, 'myMethod').and.throwError(/* offline */ failure);`,
+      expected: `vi.spyOn(service, 'myMethod').mockImplementation(() => {
+        throw typeof failure === 'string' ? new Error(/* offline */ failure) : failure;
+      });`,
+    },
+    {
       description: 'should transform .and.resolveTo(value) to .mockResolvedValue(value)',
       input: `spyOn(service, 'myMethod').and.resolveTo('some value');`,
       expected: `vi.spyOn(service, 'myMethod').mockResolvedValue('some value');`,
