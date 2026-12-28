@@ -172,6 +172,7 @@ export class LocalDevserver implements Devserver {
   stop() {
     this.devserverProcess?.kill();
     this.devserverProcess = null;
+    this.buildInProgress = false;
   }
 
   isRunning(): boolean {

@@ -202,6 +202,17 @@ describe('Serve Tools', () => {
     expect(mockHost.startNgProcess).toHaveBeenCalledTimes(2);
   });
 
+  it('should not wait for a build after the dev server process exits', async () => {
+    await startDevserver({}, mockContext);
+
+    // Exiting mid-build must clear the building flag, otherwise
+    // `devserver_wait_for_build` waits for the full timeout.
+    mockProcess.emit('close', 1);
+
+    const waitResult = await waitForDevserverBuild({ timeout: 10 }, mockContext);
+    expect(waitResult.structuredContent.status).toBe('unknown');
+  });
+
   it('wait should timeout if build takes too long', async () => {
     addProjectToWorkspace(mockContext.workspace.projects, 'timeout-app');
     await startDevserver({ project: 'timeout-app' }, mockContext);
