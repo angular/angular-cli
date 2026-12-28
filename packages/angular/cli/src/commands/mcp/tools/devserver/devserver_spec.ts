@@ -188,6 +188,26 @@ describe('Serve Tools', () => {
     expect(waitResult.structuredContent.logs).toEqual(['Error: Schema validation failed.']);
   });
 
+  it('should report a failure when the server exits after a successful build', async () => {
+    await startDevserver({}, mockContext);
+    mockProcess.stdout.emit('data', 'Application bundle generation complete.\n');
+    mockProcess.emit('close', 1);
+
+    const waitResult = await waitForDevserverBuild({ timeout: 10 }, mockContext);
+    expect(waitResult.structuredContent.status).toBe('failure');
+  });
+
+  it('should not report a failure when the server is stopped during a wait', async () => {
+    await startDevserver({}, mockContext);
+    const waitPromise = waitForDevserverBuild({ timeout: 10 }, mockContext);
+
+    await stopDevserver({}, mockContext);
+    mockProcess.emit('close', null);
+
+    const waitResult = await waitPromise;
+    expect(waitResult.structuredContent.status).toBe('unknown');
+  });
+
   it('should start a new server after the previous one exits', async () => {
     await startDevserver({}, mockContext);
     mockProcess.emit('close', 1);

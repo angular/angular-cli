@@ -131,10 +131,14 @@ export class LocalDevserver implements Devserver {
     processStreamLines(this.devserverProcess.stderr, (line) => this.addLog(line));
 
     this.devserverProcess.on('close', () => {
-      this.stop();
-      // `ng serve` isn't expected to exit on its own, so report it as a failed build.
+      // `stop()` clears the process first, so if it's still set, `ng serve` exited on its own.
+      if (this.devserverProcess) {
+        this.devserverProcess = null;
+        this.latestBuildStatus = 'failure';
+      } else if (this.buildInProgress) {
+        this.latestBuildStatus = 'unknown';
+      }
       this.buildInProgress = false;
-      this.latestBuildStatus = 'failure';
     });
     this.buildInProgress = true;
   }
