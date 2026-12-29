@@ -19,7 +19,6 @@ import {
   createOutputFile,
 } from '../../tools/esbuild/bundler-files';
 import { findNonce } from '../index-file/nonce';
-import { joinUrlParts } from '../url';
 
 export const SERVER_APP_MANIFEST_FILENAME = 'angular-app-manifest.mjs';
 export const SERVER_APP_ENGINE_MANIFEST_FILENAME = 'angular-app-engine-manifest.mjs';
@@ -198,7 +197,8 @@ export async function generateAngularServerAppManifest(
         `text: () => import(${JSON.stringify(`./${jsChunkFilePath}`)}).then(m => m.default)}`;
     } else if (inlineCriticalCss && extension === '.css') {
       const sheet = compileSheet(file.text, {
-        href: joinUrlParts(publicPath ?? '', file.path),
+        // Match the stylesheet link in the index HTML, which can be relative to the base href.
+        href: `${publicPath ?? ''}${file.path}`,
       });
       criticalCssPlans.push(encodePlan(sheet));
     }
