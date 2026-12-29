@@ -6,18 +6,15 @@
  * found in the LICENSE file at https://angular.dev/license
  */
 
-import type { BuildFailure, Metafile, OutputFile, PartialMessage, PluginBuild } from 'esbuild';
+import type { BuildFailure, PartialMessage, PluginBuild } from 'esbuild';
 import assert from 'node:assert';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { canonicalizePath, toPosixPath } from '../../../utils/path';
 import type { AngularTransformOptions } from '../../angular/transformers/transform';
 import type { FileReferenceTracker } from './file-reference-tracker';
+import type { AdditionalBuildResult, OnDemandTransformState } from './on-demand-transform-state';
 
-export interface AdditionalBuildResult {
-  outputFiles?: OutputFile[];
-  metafile?: Metafile;
-  errors?: PartialMessage[];
-}
+export type { AdditionalBuildResult };
 
 export interface AngularCodeTransformConfig {
   readonly build: PluginBuild;
@@ -26,11 +23,16 @@ export interface AngularCodeTransformConfig {
   readonly browserOnlyBuild?: boolean;
   readonly additionalResults: Map<string, AdditionalBuildResult>;
   readonly referencedFileTracker: FileReferenceTracker;
+
+  /** When provided, web worker results are recorded here instead of in `additionalResults`. */
+  readonly onDemandState?: OnDemandTransformState;
 }
 
 interface PendingWorkerResult {
   workerCodePath: string;
   referencedFiles: string[];
+  result: AdditionalBuildResult;
+  warnings: PartialMessage[];
 }
 
 /**
@@ -45,6 +47,7 @@ export class AngularCodeTransforms {
   readonly #browserOnlyBuild: boolean;
   readonly #additionalResults: Map<string, AdditionalBuildResult>;
   readonly #referencedFileTracker: FileReferenceTracker;
+  readonly #onDemandState: OnDemandTransformState | undefined;
   readonly #basePath: string;
   #pendingWorkers = new Map<string, Promise<PendingWorkerResult>>();
 
@@ -55,6 +58,7 @@ export class AngularCodeTransforms {
     this.#browserOnlyBuild = !!config.browserOnlyBuild;
     this.#additionalResults = config.additionalResults;
     this.#referencedFileTracker = config.referencedFileTracker;
+    this.#onDemandState = config.onDemandState;
     this.#basePath = toPosixPath(config.build.initialOptions.absWorkingDir ?? process.cwd());
   }
 
@@ -123,8 +127,9 @@ export class AngularCodeTransforms {
       this.#pendingWorkers.set(fullWorkerPath, pending);
     }
 
-    const { workerCodePath, referencedFiles } = await pending;
+    const { workerCodePath, referencedFiles, result, warnings } = await pending;
     this.#referencedFileTracker.add(containingFile, referencedFiles);
+    this.#onDemandState?.recordResult(fullWorkerPath, containingFile, { ...result, warnings });
 
     return workerCodePath;
   }
@@ -146,17 +151,28 @@ export class AngularCodeTransforms {
         .map((error) => error.location?.file)
         .filter((file): file is string => !!file)
         .map((file) => join(absWorkingDir, file));
-      this.#additionalResults.set(fullWorkerPath, { errors: workerResult.errors });
+      const result = { errors: workerResult.errors };
+      if (!this.#onDemandState) {
+        this.#additionalResults.set(fullWorkerPath, result);
+      }
 
       // Return the original path if the build failed.
-      return { workerCodePath: workerFile, referencedFiles };
+      return {
+        workerCodePath: workerFile,
+        referencedFiles,
+        result,
+        warnings: workerResult.warnings,
+      };
     }
 
     assert('outputFiles' in workerResult, 'Invalid web worker bundle result.');
-    this.#additionalResults.set(fullWorkerPath, {
+    const result = {
       outputFiles: workerResult.outputFiles,
       metafile: workerResult.metafile,
-    });
+    };
+    if (!this.#onDemandState) {
+      this.#additionalResults.set(fullWorkerPath, result);
+    }
 
     const referencedFiles = Object.keys(workerResult.metafile.inputs).map((input) =>
       join(absWorkingDir, input),
@@ -172,7 +188,7 @@ export class AngularCodeTransforms {
       workerCodeFile.path,
     ).replaceAll('\\', '/');
 
-    return { workerCodePath, referencedFiles };
+    return { workerCodePath, referencedFiles, result, warnings: workerResult.warnings };
   }
 }
 
