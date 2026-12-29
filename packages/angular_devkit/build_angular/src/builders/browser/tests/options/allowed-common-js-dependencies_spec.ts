@@ -18,7 +18,10 @@ describeBuilder(buildWebpackBrowser, BROWSER_BUILDER_INFO, (harness) => {
           aot ? 'AOT' : 'JIT'
         } Mode`, async () => {
           // Add a Common JS dependency
-          await harness.appendToFile('src/app/app.component.ts', `import 'ajv';`);
+          await harness.appendToFile(
+            'src/app/app.component.ts',
+            `import Ajv from 'ajv';\nconsole.log(Ajv);`,
+          );
 
           harness.useTarget('build', {
             ...BASE_OPTIONS,
@@ -51,8 +54,9 @@ describeBuilder(buildWebpackBrowser, BROWSER_BUILDER_INFO, (harness) => {
       await harness.appendToFile(
         'src/app/app.component.ts',
         `
-        import 'ajv';
+        import Ajv from 'ajv';
         import 'zone.js';
+        console.log(Ajv);
       `,
       );
 
@@ -76,8 +80,9 @@ describeBuilder(buildWebpackBrowser, BROWSER_BUILDER_INFO, (harness) => {
       await harness.appendToFile(
         'src/app/app.component.ts',
         `
-        import 'ajv';
+        import Ajv from 'ajv';
         import 'zone.js';
+        console.log(Ajv);
       `,
       );
 
