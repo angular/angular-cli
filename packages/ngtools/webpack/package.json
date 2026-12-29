@@ -17,6 +17,6 @@
   },
   "devDependencies": {
     "@angular-devkit/core": "workspace:0.0.0-PLACEHOLDER",
-    "webpack": "5.113.0"
+    "webpack": "5.114.4"
   }
 }
