@@ -93,13 +93,16 @@ export async function executePostBundleSteps(
 
   // Generate index HTML file
   // If localization is enabled, index generation is handled in the inlining process.
+  let browserChunkIntegrity: ReadonlyMap<string, string> | undefined;
   if (indexHtmlOptions) {
-    const { csrContent, ssrContent, errors, warnings } = await generateIndexHtml(
-      initialFiles,
-      outputFiles,
-      options,
-      locale,
-    );
+    const {
+      csrContent,
+      ssrContent,
+      errors,
+      warnings,
+      browserChunkIntegrity: generatedBrowserChunkIntegrity,
+    } = await generateIndexHtml(initialFiles, outputFiles, options, locale);
+    browserChunkIntegrity = generatedBrowserChunkIntegrity;
 
     allErrors.push(...errors);
     allWarnings.push(...warnings);
@@ -130,6 +133,7 @@ export async function executePostBundleSteps(
       initialFilesPaths,
       browserMetafile,
       publicPath,
+      browserChunkIntegrity,
     );
 
     additionalOutputFiles.push(
@@ -216,6 +220,7 @@ export async function executePostBundleSteps(
         initialFilesPaths,
         browserMetafile,
         publicPath,
+        browserChunkIntegrity,
       );
 
       for (const chunk of serverAssetsChunks) {

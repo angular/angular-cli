@@ -45,6 +45,7 @@ class AppComponent {}
  * @param inlineCriticalCss - An optional record of stylesheet paths to CSS content to be compiled into critical CSS plans.
  * @param nonce - An optional Content Security Policy (CSP) nonce to be used for inlined critical CSS.
  * @param entryPointToBrowserMapping - An optional mapping of entry-point names to their associated browser bundles.
+ * @param browserChunkIntegrity - An optional map of browser chunk URLs to their Subresource Integrity values.
  */
 export function setAngularAppTestingManifest(
   routes: Routes,
@@ -57,6 +58,7 @@ export function setAngularAppTestingManifest(
   inlineCriticalCss?: Record<string, string>,
   nonce?: string,
   entryPointToBrowserMapping?: AngularAppManifest['entryPointToBrowserMapping'],
+  browserChunkIntegrity?: AngularAppManifest['browserChunkIntegrity'],
 ): void {
   destroyAngularServerApp();
 
@@ -73,6 +75,7 @@ export function setAngularAppTestingManifest(
     criticalCssPlans,
     nonce,
     entryPointToBrowserMapping,
+    browserChunkIntegrity,
     baseHref,
     locale,
     assets: {

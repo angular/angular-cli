@@ -21,7 +21,7 @@ import {
   RESPONSE_INIT,
   inject,
 } from '@angular/core';
-import { ActivatedRoute, CanActivateFn, Router } from '@angular/router';
+import { ActivatedRoute, CanActivateFn, Route, Router } from '@angular/router';
 import { setTimeout } from 'node:timers/promises';
 import { AngularServerApp } from '../src/app';
 import { Hooks } from '../src/hooks';
@@ -897,6 +897,92 @@ describe('AngularServerApp', () => {
           expect(html).toContain('<style nonce="{% nonce %}">app-home{color:blue}</style>');
           expect(html).toContain('<script nonce="{% nonce %}">document.querySelectorAll');
         });
+      });
+    });
+
+    describe('modulepreload integrity', () => {
+      afterEach(() => {
+        setupManifest();
+      });
+
+      function setupLazyRouteManifest(
+        browserChunkIntegrity?: Record<string, string>,
+        renderMode: RenderMode = RenderMode.Server,
+      ): void {
+        setAngularAppTestingManifest(
+          [
+            {
+              path: 'lazy',
+              loadComponent: () => HomeComponent,
+              ɵentryName: 'lazy-entry',
+            } as Route,
+          ],
+          [{ path: 'lazy', renderMode }],
+          '/',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { 'lazy-entry': ['chunk-lazy.js', 'chunk-shared.js'] },
+          browserChunkIntegrity,
+        );
+      }
+
+      for (const [modeName, renderMode] of [
+        ['Server', RenderMode.Server],
+        ['Client', RenderMode.Client],
+        ['Prerender', RenderMode.Prerender],
+      ] as const) {
+        it(`should add integrity to preload links for chunks present in browserChunkIntegrity in ${modeName} mode`, async () => {
+          setupLazyRouteManifest(
+            {
+              'chunk-lazy.js': 'sha384-lazy',
+              'chunk-shared.js': 'sha384-shared',
+            },
+            renderMode,
+          );
+
+          const customApp = new AngularServerApp({
+            allowStaticRouteRender: renderMode === RenderMode.Prerender,
+          });
+          const response = await customApp.handle(new Request('http://localhost/lazy'));
+          const html = await response?.text();
+
+          expect(html).toContain(
+            '<link rel="modulepreload" href="chunk-lazy.js" integrity="sha384-lazy">',
+          );
+          expect(html).toContain(
+            '<link rel="modulepreload" href="chunk-shared.js" integrity="sha384-shared">',
+          );
+        });
+      }
+
+      it('should emit preload links without integrity for URLs absent from browserChunkIntegrity', async () => {
+        setupLazyRouteManifest({ 'chunk-lazy.js': 'sha384-lazy' });
+
+        const customApp = new AngularServerApp();
+        const response = await customApp.handle(new Request('http://localhost/lazy'));
+        const html = await response?.text();
+
+        expect(html).toContain(
+          '<link rel="modulepreload" href="chunk-lazy.js" integrity="sha384-lazy">',
+        );
+        expect(html).toContain('<link rel="modulepreload" href="chunk-shared.js">');
+        expect(html).not.toContain('href="chunk-shared.js" integrity=');
+      });
+
+      it('should emit preload links unchanged when browserChunkIntegrity is absent', async () => {
+        setupLazyRouteManifest();
+
+        const customApp = new AngularServerApp();
+        const response = await customApp.handle(new Request('http://localhost/lazy'));
+        const html = await response?.text();
+
+        expect(html).toContain('<link rel="modulepreload" href="chunk-lazy.js">');
+        expect(html).toContain('<link rel="modulepreload" href="chunk-shared.js">');
+        expect(html).not.toContain('integrity="sha384-');
       });
     });
   });

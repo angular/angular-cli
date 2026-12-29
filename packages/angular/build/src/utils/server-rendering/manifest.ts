@@ -138,6 +138,8 @@ export default {
  * @param initialFiles - A list of initial files that preload tags have already been added for.
  * @param metafile - An esbuild metafile object.
  * @param publicPath - The configured public path.
+ * @param browserChunkIntegrity - Subresource Integrity metadata for every browser JavaScript output,
+ * keyed by browser output file path.
  *
  * @returns An object containing:
  * - `manifestContent`: A string of the SSR manifest content.
@@ -153,6 +155,7 @@ export async function generateAngularServerAppManifest(
   initialFiles: Set<string>,
   metafile: Metafile,
   publicPath: string | undefined,
+  browserChunkIntegrity?: ReadonlyMap<string, string>,
 ): Promise<{
   manifestContent: string;
   serverAssetsChunks: BuildOutputFile[];
@@ -214,6 +217,17 @@ export async function generateAngularServerAppManifest(
     ? undefined
     : generateLazyLoadedFilesMappings(metafile, initialFiles, publicPath);
 
+  // Keys must match the preload URLs emitted for lazy routes (`publicPath + fileName`)
+  // so the server runtime can look up integrity metadata with an exact string match.
+  const browserChunkIntegrityMap = browserChunkIntegrity?.size
+    ? Object.fromEntries(
+        [...browserChunkIntegrity].map(([fileName, integrity]) => [
+          `${publicPath ?? ''}${fileName}`,
+          integrity,
+        ]),
+      )
+    : undefined;
+
   const manifestContent = `
 export default {
   bootstrap: () => import('./main.server.mjs').then(m => m.default),
@@ -223,7 +237,11 @@ ${criticalCssPlans.length ? `  criticalCssPlans: ${JSON.stringify(criticalCssPla
   }  locale: ${JSON.stringify(locale)},
   routes: ${JSON.stringify(routes, undefined, 2)},
   entryPointToBrowserMapping: ${JSON.stringify(entryPointToBrowserMapping, undefined, 2)},
-  assets: {
+${
+  browserChunkIntegrityMap
+    ? `  browserChunkIntegrity: ${JSON.stringify(browserChunkIntegrityMap, undefined, 2)},\n`
+    : ''
+}  assets: {
     ${Object.entries(serverAssets)
       .map(([key, value]) => `${JSON.stringify(key)}: ${value}`)
       .join(',\n    ')}

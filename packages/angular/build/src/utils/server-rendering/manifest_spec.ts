@@ -17,6 +17,19 @@ describe('generateAngularServerAppManifest', () => {
   });
 
   const dummyMetafile = { inputs: {}, outputs: {} } as unknown as Metafile;
+  const lazyMetafile = {
+    inputs: {},
+    outputs: {
+      'chunk-lazy.js': {
+        entryPoint: 'src/app/lazy.ts',
+        exports: ['default'],
+        imports: [{ kind: 'import-statement', external: false, path: 'chunk-shared.js' }],
+        inputs: {},
+        bytes: 0,
+        format: 'esm',
+      },
+    },
+  } as unknown as Metafile;
 
   /**
    * Evaluates a generated manifest, which both asserts that it is syntactically valid JavaScript and
@@ -29,6 +42,12 @@ describe('generateAngularServerAppManifest', () => {
   function generateManifest(
     htmlOutputFiles: Record<string, string>,
     baseHref = '/',
+    options: {
+      metafile?: Metafile;
+      publicPath?: string;
+      routes?: readonly unknown[];
+      browserChunkIntegrity?: ReadonlyMap<string, string>;
+    } = {},
   ): ReturnType<typeof generateAngularServerAppManifest> {
     const additionalHtmlOutputFiles = new Map(
       Object.entries(htmlOutputFiles).map(([path, content]) => [
@@ -41,12 +60,13 @@ describe('generateAngularServerAppManifest', () => {
       additionalHtmlOutputFiles,
       [],
       false,
-      undefined,
+      options.routes,
       undefined,
       baseHref,
       new Set(),
-      dummyMetafile,
-      undefined,
+      options.metafile ?? dummyMetafile,
+      options.publicPath,
+      options.browserChunkIntegrity,
     );
   }
 
@@ -229,5 +249,74 @@ describe('generateAngularServerAppManifest', () => {
         baseHref: "/o'brien/",
       }),
     );
+  });
+
+  it('should emit browserChunkIntegrity keyed by the entryPointToBrowserMapping URLs when SRI is enabled', async () => {
+    const browserChunkIntegrity = new Map([
+      ['chunk-lazy.js', 'sha384-lazy'],
+      ['chunk-shared.js', 'sha384-shared'],
+    ]);
+    const { manifestContent } = await generateManifest({ 'index.csr.html': '<html></html>' }, '/', {
+      metafile: lazyMetafile,
+      publicPath: '/base/',
+      browserChunkIntegrity,
+    });
+
+    const manifest = evaluateManifest(manifestContent) as {
+      entryPointToBrowserMapping: Record<string, string[]>;
+      browserChunkIntegrity?: Record<string, string>;
+    };
+    const mappedUrls = Object.values(manifest.entryPointToBrowserMapping).flat();
+
+    expect(mappedUrls).toEqual(['/base/chunk-lazy.js', '/base/chunk-shared.js']);
+    expect(Object.keys(manifest.browserChunkIntegrity ?? {}).sort()).toEqual(
+      [...mappedUrls].sort(),
+    );
+    expect(manifest.browserChunkIntegrity).toEqual({
+      '/base/chunk-lazy.js': 'sha384-lazy',
+      '/base/chunk-shared.js': 'sha384-shared',
+    });
+  });
+
+  it('should omit browserChunkIntegrity when SRI is disabled', async () => {
+    const { manifestContent } = await generateManifest({ 'index.csr.html': '<html></html>' });
+    const manifest = evaluateManifest(manifestContent) as Record<string, unknown>;
+
+    expect(manifestContent).not.toContain('browserChunkIntegrity');
+    expect('browserChunkIntegrity' in manifest).toBeFalse();
+  });
+
+  it('should omit browserChunkIntegrity when no chunks are present', async () => {
+    const { manifestContent } = await generateManifest({ 'index.csr.html': '<html></html>' }, '/', {
+      browserChunkIntegrity: new Map(),
+    });
+    const manifest = evaluateManifest(manifestContent) as Record<string, unknown>;
+
+    expect(manifestContent).not.toContain('browserChunkIntegrity');
+    expect('browserChunkIntegrity' in manifest).toBeFalse();
+  });
+
+  it('should include browserChunkIntegrity when the manifest is regenerated with extracted routes', async () => {
+    const routes = [{ route: '/lazy', renderMode: 'server', preload: ['/base/chunk-lazy.js'] }];
+    const browserChunkIntegrity = new Map([['chunk-lazy.js', 'sha384-lazy']]);
+    const { manifestContent } = await generateManifest(
+      { 'index.server.html': '<html><body></body></html>' },
+      '/',
+      {
+        metafile: lazyMetafile,
+        publicPath: '/base/',
+        routes,
+        browserChunkIntegrity,
+      },
+    );
+
+    const manifest = evaluateManifest(manifestContent) as {
+      entryPointToBrowserMapping?: unknown;
+      browserChunkIntegrity?: Record<string, string>;
+    };
+
+    expect(manifest.entryPointToBrowserMapping).toBeUndefined();
+    expect(manifest.browserChunkIntegrity).toEqual({ '/base/chunk-lazy.js': 'sha384-lazy' });
+    expect(manifest.browserChunkIntegrity?.[routes[0].preload[0]]).toBe('sha384-lazy');
   });
 });

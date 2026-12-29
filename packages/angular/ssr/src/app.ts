@@ -284,7 +284,7 @@ export class AngularServerApp {
     const platformProviders: StaticProvider[] = [];
 
     const {
-      manifest: { bootstrap, locale },
+      manifest: { bootstrap, locale, browserChunkIntegrity },
       assets,
     } = this;
 
@@ -321,7 +321,7 @@ export class AngularServerApp {
         return null;
       }
 
-      html = await this.runTransformsOnHtml(html, url, preload);
+      html = await this.runTransformsOnHtml(html, url, preload, browserChunkIntegrity);
 
       return new Response(html, responseInit);
     }
@@ -343,7 +343,7 @@ export class AngularServerApp {
       return null;
     }
 
-    html = await this.runTransformsOnHtml(html, url, preload);
+    html = await this.runTransformsOnHtml(html, url, preload, browserChunkIntegrity);
     if (request.signal.aborted) {
       return null;
     }
@@ -484,19 +484,21 @@ export class AngularServerApp {
    * @param html - The raw HTML content to be transformed.
    * @param url - The URL associated with the HTML content, used for context during transformations.
    * @param preload - An array of URLs representing the JavaScript resources to preload.
+   * @param browserChunkIntegrity - Integrity metadata keyed by preload URL.
    * @returns A promise that resolves to the transformed HTML string.
    */
   private async runTransformsOnHtml(
     html: string,
     url: URL,
     preload: readonly string[] | undefined,
+    browserChunkIntegrity: Readonly<Record<string, string>> | undefined,
   ): Promise<string> {
     if (this.hooks.has('html:transform:pre')) {
       html = await this.hooks.run('html:transform:pre', { html, url });
     }
 
     if (preload?.length) {
-      html = appendPreloadHintsToHtml(html, preload);
+      html = appendPreloadHintsToHtml(html, preload, browserChunkIntegrity);
     }
 
     return html;
@@ -546,10 +548,15 @@ export function destroyAngularServerApp(): void {
  *
  * @param html - The original HTML string to which preload hints will be added.
  * @param preload - An array of URLs representing the JavaScript resources to preload.
+ * @param browserChunkIntegrity - Integrity metadata keyed by preload URL.
  * @returns The modified HTML string with the preload hints injected before the closing `</body>` tag.
  *          If `</body>` is not found, the links are not added.
  */
-function appendPreloadHintsToHtml(html: string, preload: readonly string[]): string {
+function appendPreloadHintsToHtml(
+  html: string,
+  preload: readonly string[],
+  browserChunkIntegrity: Readonly<Record<string, string>> | undefined,
+): string {
   const bodyCloseIdx = html.lastIndexOf('</body>');
   if (bodyCloseIdx === -1) {
     return html;
@@ -560,7 +567,13 @@ function appendPreloadHintsToHtml(html: string, preload: readonly string[]): str
   // over other critical page resources like images, CSS, and fonts.
   return [
     html.slice(0, bodyCloseIdx),
-    ...preload.map((val) => `<link rel="modulepreload" href="${val}">`),
+    ...preload.map((val) => {
+      const integrity = browserChunkIntegrity?.[val];
+
+      return integrity === undefined
+        ? `<link rel="modulepreload" href="${val}">`
+        : `<link rel="modulepreload" href="${val}" integrity="${integrity}">`;
+    }),
     html.slice(bodyCloseIdx),
   ].join('\n');
 }

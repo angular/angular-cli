@@ -33,6 +33,8 @@ export async function generateIndexHtml(
   ssrContent?: string;
   warnings: string[];
   errors: string[];
+  chunksIntegrity?: ReadonlyMap<string, string>;
+  browserChunkIntegrity?: ReadonlyMap<string, string>;
 }> {
   // Analyze metafile for initial link-based hints.
   // Skip if the internal externalPackages option is enabled since this option requires
@@ -85,27 +87,31 @@ export async function generateIndexHtml(
     throw new Error(`Output file does not exist: ${relativefilePath}`);
   };
 
-  // When SRI is enabled, build an integrity map for every browser JavaScript
-  // chunk so an `<script type="importmap">` block can carry integrity metadata
-  // for modules loaded via dynamic `import()`.
+  // When SRI is enabled, hash every browser JavaScript output once and derive both
+  // the import map entries and the complete browser chunk integrity map used by the
+  // server manifest to look up preload integrity.
   let chunksIntegrity: ReadonlyMap<string, string> | undefined;
+  let browserChunkIntegrity: ReadonlyMap<string, string> | undefined;
   if (subresourceIntegrity) {
-    const integrity = new Map<string, string>();
+    const importMapIntegrity = new Map<string, string>();
+    const allBrowserChunkIntegrity = new Map<string, string>();
     // Entry points and module preload hints carry their own integrity attribute. Any other
     // initial chunk (e.g. beyond the module preload limit) is only covered by the import map.
     const hinted = new Set(hints.map(({ url }) => url));
     for (const file of browserOutputFiles) {
-      if (
-        !file.path.endsWith('.js') ||
-        initialFiles.get(file.path)?.entrypoint ||
-        hinted.has(file.path)
-      ) {
+      if (!file.path.endsWith('.js')) {
         continue;
       }
       const hash = createHash('sha384').update(file.contents).digest('base64');
-      integrity.set(file.path, 'sha384-' + hash);
+      const integrity = 'sha384-' + hash;
+      allBrowserChunkIntegrity.set(file.path, integrity);
+      if (initialFiles.get(file.path)?.entrypoint || hinted.has(file.path)) {
+        continue;
+      }
+      importMapIntegrity.set(file.path, integrity);
     }
-    chunksIntegrity = integrity;
+    chunksIntegrity = importMapIntegrity;
+    browserChunkIntegrity = allBrowserChunkIntegrity;
   }
 
   // Create an index HTML generator that reads from the in-memory output files
@@ -129,7 +135,7 @@ export async function generateIndexHtml(
 
   indexHtmlGenerator.readAsset = readAsset;
 
-  return indexHtmlGenerator.process({
+  const result = await indexHtmlGenerator.process({
     baseHref,
     lang,
     files: [...initialFiles]
@@ -141,4 +147,6 @@ export async function generateIndexHtml(
       })),
     hints,
   });
+
+  return { ...result, chunksIntegrity, browserChunkIntegrity };
 }
