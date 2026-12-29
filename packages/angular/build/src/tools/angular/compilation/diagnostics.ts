@@ -99,3 +99,94 @@ export function convertTypeScriptDiagnostic(
 
   return message;
 }
+
+// TODO: Replace these structural types with `import type` from `@angular/compiler/analysis`
+// once the package version containing that entry point is adopted.
+export interface DiagnosticSpan {
+  start: number;
+  end: number;
+}
+
+export interface NgRelatedInformation {
+  filePath: string;
+  span: DiagnosticSpan;
+  messageText: string;
+}
+
+export interface NgDiagnostic {
+  category: number;
+  code: number;
+  messageText: string;
+  filePath?: string;
+  span?: DiagnosticSpan;
+  next?: string[];
+  relatedInformation?: NgRelatedInformation[];
+}
+
+/**
+ * Converts an Angular preprocessor diagnostic into an esbuild compatible message object without
+ * requiring TypeScript.
+ * @param diagnostic The preprocessor diagnostic to convert.
+ * @param getFileContent Optional lookup returning the UTF-16 source text for a file path so that
+ * `line`, `column`, and `lineText` can be populated from `span`.
+ * @returns An esbuild diagnostic message as a PartialMessage object.
+ */
+export function convertNgDiagnostic(
+  diagnostic: NgDiagnostic,
+  getFileContent?: (filePath: string) => string | undefined,
+): PartialMessage {
+  const newLine = platform() === 'win32' ? '\r\n' : '\n';
+  const messageText = diagnostic.next?.length
+    ? [diagnostic.messageText, ...diagnostic.next].join(`${newLine}  `)
+    : diagnostic.messageText;
+
+  const message: PartialMessage = {
+    text: `NG${Math.abs(diagnostic.code)}: ${messageText}`,
+  };
+
+  if (diagnostic.filePath) {
+    const content = diagnostic.span ? getFileContent?.(diagnostic.filePath) : undefined;
+    message.location = createLocationFromSpan(diagnostic.filePath, diagnostic.span, content);
+  }
+
+  if (diagnostic.relatedInformation?.length) {
+    message.notes = diagnostic.relatedInformation.map((info) => ({
+      text: info.messageText,
+      location: createLocationFromSpan(info.filePath, info.span, getFileContent?.(info.filePath)),
+    }));
+  }
+
+  return message;
+}
+
+function createLocationFromSpan(
+  file: string,
+  span: DiagnosticSpan | undefined,
+  content: string | undefined,
+): NonNullable<PartialMessage['location']> {
+  if (span === undefined || content === undefined) {
+    return { file };
+  }
+
+  const start = Math.max(0, Math.min(span.start, content.length));
+  const end = Math.max(start, Math.min(span.end, content.length));
+
+  let line = 1;
+  let lineStart = 0;
+  let newlineIndex = content.indexOf('\n');
+  while (newlineIndex !== -1 && newlineIndex < start) {
+    line++;
+    lineStart = newlineIndex + 1;
+    newlineIndex = content.indexOf('\n', lineStart);
+  }
+  const lineEnd = newlineIndex === -1 ? content.length : newlineIndex;
+
+  // Spans are UTF-16 offsets but esbuild expects the column and length to be in UTF-8 bytes
+  return {
+    file,
+    line,
+    column: Buffer.byteLength(content.slice(lineStart, start)),
+    length: Buffer.byteLength(content.slice(start, end)),
+    lineText: content.slice(lineStart, lineEnd).trimEnd(),
+  };
+}

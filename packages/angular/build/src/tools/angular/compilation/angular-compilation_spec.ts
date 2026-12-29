@@ -10,7 +10,11 @@ import path from 'node:path';
 import ts from 'typescript';
 import type { AngularHostOptions } from '../angular-host';
 import { ensurePreDeclarationTransformers } from './aot-compilation';
-import { CompilerOptionOverrides, transformCompilerOptions } from './compiler-options';
+import {
+  CompilerOptionOverrides,
+  assertTransformCompilationSupported,
+  transformCompilerOptions,
+} from './compiler-options';
 import { TypeScriptCompilation } from './typescript-compilation';
 import {
   AngularCompilation,
@@ -645,6 +649,73 @@ describe('AngularCompilation', () => {
 
       expect(beforeSpy).toHaveBeenCalledTimes(1);
       expect(afterDeclSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('assertTransformCompilationSupported', () => {
+    it('allows an application build with isolatedModules enabled', () => {
+      expect(() =>
+        assertTransformCompilationSupported({ isolatedModules: true }, undefined, 'application'),
+      ).not.toThrow();
+    });
+
+    it('rejects library builds with an actionable message', () => {
+      expect(() =>
+        assertTransformCompilationSupported({ isolatedModules: true }, undefined, 'library'),
+      ).toThrowError(/Library builds are not supported.*AOT compilation mode/);
+    });
+
+    it('rejects when isolatedModules is false or unset', () => {
+      expect(() => assertTransformCompilationSupported({ isolatedModules: false })).toThrowError(
+        /isolatedModules/,
+      );
+      expect(() => assertTransformCompilationSupported({})).toThrowError(/isolatedModules/);
+    });
+
+    it('rejects when emitDecoratorMetadata is enabled', () => {
+      expect(() =>
+        assertTransformCompilationSupported({ isolatedModules: true, emitDecoratorMetadata: true }),
+      ).toThrowError(/emitDecoratorMetadata/);
+    });
+
+    it('rejects when code coverage instrumentation is enabled', () => {
+      expect(() =>
+        assertTransformCompilationSupported(
+          { isolatedModules: true },
+          { instrumentForCoverage: true },
+        ),
+      ).toThrowError(/Code coverage instrumentation is not supported/);
+    });
+
+    it('rejects when externalRuntimeStyles is enabled via overrides or compiler options', () => {
+      expect(() =>
+        assertTransformCompilationSupported(
+          { isolatedModules: true },
+          { externalRuntimeStyles: true },
+        ),
+      ).toThrowError(/NG_HMR_CSTYLES/);
+      expect(() =>
+        assertTransformCompilationSupported({ isolatedModules: true, externalRuntimeStyles: true }),
+      ).toThrowError(/NG_HMR_CSTYLES/);
+    });
+
+    it('reports all unsupported settings together', () => {
+      let message = '';
+      try {
+        assertTransformCompilationSupported(
+          { isolatedModules: false, emitDecoratorMetadata: true },
+          { instrumentForCoverage: true, externalRuntimeStyles: true },
+          'library',
+        );
+      } catch (error) {
+        message = (error as Error).message;
+      }
+
+      expect(message).toContain('Library builds are not supported');
+      expect(message).toContain('isolatedModules');
+      expect(message).toContain('emitDecoratorMetadata');
+      expect(message).toContain('Code coverage instrumentation');
+      expect(message).toContain('NG_HMR_CSTYLES');
     });
   });
 });
