@@ -130,4 +130,19 @@ describe('List Projects Tool', () => {
     expect(result.structuredContent.workspaces.length).toBe(1);
     expect(result.structuredContent.workspaces[0].projects[0].name).toBe('my-app');
   });
+
+  it('should return all required structured content fields when no workspace is found', async () => {
+    rmSync(join(workspaceDir, 'angular.json'));
+
+    const handler = await LIST_PROJECTS_TOOL.factory(mockContext);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const result = await (handler as any)({});
+
+    expect(result.content[0].text).toContain('No Angular workspace found.');
+    expect(result.structuredContent).toEqual({
+      workspaces: [],
+      parsingErrors: [],
+      versioningErrors: [],
+    });
+  });
 });
