@@ -143,6 +143,12 @@ export interface AngularAppManifest {
    * ```
    */
   readonly entryPointToBrowserMapping?: Readonly<Record<string, readonly string[] | undefined>>;
+
+  /**
+   * Subresource Integrity metadata for browser chunks, keyed by the exact preload URL emitted
+   * for lazy routes. When present, matching modulepreload links include an `integrity` attribute.
+   */
+  readonly browserChunkIntegrity?: Readonly<Record<string, string>>;
 }
 
 /**
