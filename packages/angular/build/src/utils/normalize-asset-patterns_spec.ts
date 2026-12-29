@@ -154,6 +154,29 @@ describe('resolveAssets', () => {
     ]);
   });
 
+  it('should keep only the last matching asset for each destination', async () => {
+    await mkdir(join(tempRoot, 'shared/icons'), { recursive: true });
+    await mkdir(join(tempRoot, 'theme'));
+    await writeFile(join(tempRoot, 'shared/icons/logo.svg'), 'shared');
+    await writeFile(join(tempRoot, 'theme/logo.svg'), 'theme');
+
+    const resolved = await resolveAssets(
+      [
+        { glob: '**/*', input: 'shared', output: '.' },
+        { glob: 'logo.svg', input: 'theme', output: 'icons' },
+        { glob: '**/*', input: 'shared', output: '.', ignore: ['icons/logo.svg'] },
+      ],
+      tempRoot,
+    );
+
+    expect(resolved).toEqual([
+      {
+        source: join(tempRoot, 'theme/logo.svg'),
+        destination: join('icons', 'logo.svg'),
+      },
+    ]);
+  });
+
   it('should throw when a resolved destination escapes the output root via ".." in glob', async () => {
     await mkdir(join(tempRoot, 'src'), { recursive: true });
     await writeFile(join(tempRoot, 'outside.txt'), 'secret');

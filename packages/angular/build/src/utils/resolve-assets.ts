@@ -9,6 +9,7 @@
 import { lstat, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { glob, isDynamicPattern } from 'tinyglobby';
+import type { BuildOutputAsset } from '../tools/esbuild/bundler-execution-result';
 import { MAX_CONCURRENT_READS, mapConcurrent } from './concurrency';
 import { isSubDirectory } from './path';
 
@@ -81,7 +82,7 @@ export async function resolveAssets(
     followSymlinks?: boolean;
   }[],
   root: string,
-): Promise<{ source: string; destination: string }[]> {
+): Promise<BuildOutputAsset[]> {
   const resolvedEntries = await mapConcurrent(entries, MAX_CONCURRENT_READS, async (entry) => {
     if (!isSubDirectory(root, entry.input)) {
       throw new Error(`The ${entry.input} asset path must be within the workspace root.`);
@@ -137,5 +138,13 @@ export async function resolveAssets(
     });
   });
 
-  return resolvedEntries.flat();
+  // Resolve collisions in configuration order before files are copied concurrently.
+  const assets = new Map<string, BuildOutputAsset>();
+  for (const files of resolvedEntries) {
+    for (const file of files) {
+      assets.set(file.destination, file);
+    }
+  }
+
+  return Array.from(assets.values());
 }

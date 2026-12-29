@@ -225,14 +225,11 @@ export async function collectAssetsToEmit(
   }
 
   const resolvedAssets = await resolveAssets(assets, workspaceRoot);
-  const filesToEmit = new Map<string, DiskOutputFile>();
-  for (const { source, destination } of resolvedAssets) {
-    const outputFile = createDiskOutputFile(source, destination);
-    filesToEmit.set(outputFile.path, outputFile);
-  }
 
   return {
-    filesToEmit: Array.from(filesToEmit.values()),
+    filesToEmit: resolvedAssets.map(({ source, destination }) =>
+      createDiskOutputFile(source, destination),
+    ),
     filesToDelete: [],
   };
 }

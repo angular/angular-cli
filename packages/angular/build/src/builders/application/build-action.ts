@@ -314,14 +314,20 @@ function* emitOutputResults(
   }
 
   // Initially assume all previous assets files have been removed
-  const removedAssetFiles = new Set(previousAssetsInfo);
+  const removedAssetFiles = new Set(previousAssetsInfo.keys());
   for (const { source, destination } of assetFiles) {
+    const previousSource = previousAssetsInfo.get(destination);
     removedAssetFiles.delete(destination);
 
-    if (!previousAssetsInfo.has(destination)) {
+    if (previousSource === undefined) {
       incrementalResult.added.push(destination);
       incrementalResult.background = false;
-    } else if (changes.modified.has(source) || changes.added.has(source)) {
+    } else if (
+      previousSource !== source ||
+      changes.modified.has(source) ||
+      changes.added.has(source)
+    ) {
+      // Removing an override can expose an unchanged source file.
       // A file replaced by a rename (e.g. an atomic save) can be reported as added.
       incrementalResult.modified.push(destination);
       incrementalResult.background = false;
