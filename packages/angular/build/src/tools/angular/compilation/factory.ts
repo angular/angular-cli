@@ -16,13 +16,14 @@ export type AngularCompilationMode = 'aot' | 'jit' | 'transform';
  * compilation either for AOT, JIT, or on-demand transform mode. By default a parallel compilation is created
  * that uses a Node.js worker thread.
  * @param mode True or 'jit' for JIT mode; False or 'aot' for AOT compilation; 'transform' for on-demand transformation.
- * @param browserOnlyBuild True, for browser only builds; False, for browser and server builds.
+ * @param _browserOnlyBuild Unused. Retained to keep the positional private API signature stable.
  * @param parallel True to execute compilation in a worker thread.
  * @returns An instance of an Angular compilation object.
  */
 export async function createAngularCompilation(
   mode: boolean | AngularCompilationMode,
-  browserOnlyBuild: boolean,
+  // TODO: Remove in the next major; lazy route metadata is now added by the compiler plugin.
+  _browserOnlyBuild: boolean,
   parallel: boolean = useParallelTs,
 ): Promise<AngularCompilation> {
   if (mode === 'transform') {
@@ -34,16 +35,16 @@ export async function createAngularCompilation(
   if (parallel) {
     const { ParallelCompilation } = await import('./parallel-compilation');
 
-    return new ParallelCompilation(isJit, browserOnlyBuild);
+    return new ParallelCompilation(isJit);
   }
 
   if (isJit) {
     const { JitCompilation } = await import('./jit-compilation');
 
-    return new JitCompilation(browserOnlyBuild);
+    return new JitCompilation();
   } else {
     const { AotCompilation } = await import('./aot-compilation');
 
-    return new AotCompilation(browserOnlyBuild);
+    return new AotCompilation();
   }
 }

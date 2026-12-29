@@ -7,7 +7,6 @@
  */
 
 import type {
-  BuildFailure,
   Loader,
   Metafile,
   OnStartResult,
@@ -17,7 +16,6 @@ import type {
   Plugin,
   PluginBuild,
 } from 'esbuild';
-import assert from 'node:assert';
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { type PersistentCacheStore, createPersistentCacheStore } from '../../../utils/cache';
@@ -30,12 +28,18 @@ import {
 } from '../../../utils/profiling';
 import { AngularHostOptions } from '../../angular/angular-host';
 import { AngularCompilation, DiagnosticModes } from '../../angular/compilation';
+import { transformAngularCode } from '../../angular/transformers/transform';
 import { JavaScriptTransformer } from '../../javascript-transformer';
 import { LoadResultCache, createCachedLoad } from '../load-result-cache';
+import {
+  type AdditionalBuildResult,
+  AngularCodeTransforms,
+  filterUnsuppressedParseWarnings,
+} from './angular-transforms';
 import { AngularCompilationContext, PrimaryCompilationContext } from './compilation-state';
 import { ComponentStylesheetBundler } from './component-stylesheets';
-import { FileReferenceTracker } from './file-reference-tracker';
 import { setupJitPluginCallbacks } from './jit-plugin-callbacks';
+import type { OnDemandBuildResult } from './on-demand-transform-state';
 import { rewriteForBazel } from './rewrite-bazel-paths';
 import { SourceFileCache } from './source-file-cache';
 
@@ -43,6 +47,7 @@ export interface CompilerPluginOptions {
   sourcemap: boolean | 'external';
   tsconfig: string;
   jit?: boolean;
+  browserOnlyBuild?: boolean;
 
   /**
    * Include class metadata and JIT information in built code.
@@ -78,6 +83,22 @@ export function createCompilerPlugin(
       let setupWarnings: PartialMessage[] | undefined = [];
       let diagnosticsPromise: ReturnType<AngularCompilation['diagnoseFiles']> | undefined;
       const preserveSymlinks = build.initialOptions.preserveSymlinks;
+
+      // The factory is only relevant for compatibility purposes with the private API.
+      // TODO: Update private API in the next major to allow compilation function factory removal here.
+      const angularCompilationContext =
+        compilationContextOrCompilation instanceof AngularCompilationContext
+          ? compilationContextOrCompilation
+          : new PrimaryCompilationContext(
+              typeof compilationContextOrCompilation === 'function'
+                ? await compilationContextOrCompilation()
+                : compilationContextOrCompilation,
+            );
+      const compilation: AngularCompilation | undefined = angularCompilationContext.compilation;
+
+      // Retain before any async setup work (such as opening persistent cache storage) so a
+      // concurrent primary build cannot release and close the compilation first.
+      angularCompilationContext.retain();
 
       // Initialize a worker pool for JavaScript transformations.
       // Webcontainers currently do not support this persistent cache store.
@@ -118,18 +139,6 @@ export function createCompilerPlugin(
       build.initialOptions.define ??= {};
       build.initialOptions.define['ngI18nClosureMode'] ??= 'false';
 
-      // The factory is only relevant for compatibility purposes with the private API.
-      // TODO: Update private API in the next major to allow compilation function factory removal here.
-      const angularCompilationContext =
-        compilationContextOrCompilation instanceof AngularCompilationContext
-          ? compilationContextOrCompilation
-          : new PrimaryCompilationContext(
-              typeof compilationContextOrCompilation === 'function'
-                ? await compilationContextOrCompilation()
-                : compilationContextOrCompilation,
-            );
-      const compilation: AngularCompilation | undefined = angularCompilationContext.compilation;
-
       // The in-memory cache of TypeScript file outputs will be used during the build in `onLoad` callbacks for TS files.
       // A string value indicates direct TS/NG output and a Uint8Array indicates fully transformed code.
       const typeScriptFileCache =
@@ -137,10 +146,7 @@ export function createCompilerPlugin(
         new Map<string, string | Uint8Array>();
 
       // The resources from component stylesheets and web workers that will be added to the build results output files
-      const additionalResults = new Map<
-        string,
-        { outputFiles?: OutputFile[]; metafile?: Metafile; errors?: PartialMessage[] }
-      >();
+      const additionalResults = new Map<string, AdditionalBuildResult>();
 
       // Compilation is initially assumed to have errors until emitted
       let hasCompilationErrors = true;
@@ -150,12 +156,52 @@ export function createCompilerPlugin(
       // Determines if transpilation should be handle by TypeScript or esbuild
       let useTypeScriptTranspilation = true;
 
-      // To fully invalidate files, track resource referenced files and their referencing source
-      const referencedFileTracker = new FileReferenceTracker();
+      // To fully invalidate files, track resource referenced files and their referencing source.
+      // Shared across primary and secondary contexts so secondary on-demand transforms register
+      // watch dependencies with the primary build.
+      const { hasTransformFile, onDemandState, referencedFileTracker } = angularCompilationContext;
+      const angularTransforms = new AngularCodeTransforms({
+        build,
+        sourcemap: pluginOptions.sourcemap,
+        jit: pluginOptions.jit,
+        browserOnlyBuild: pluginOptions.browserOnlyBuild,
+        additionalResults,
+        referencedFileTracker,
+        onDemandState: hasTransformFile ? onDemandState : undefined,
+      });
+      if (hasTransformFile && angularCompilationContext.isPrimary()) {
+        // Workers always run in the browser and must use the options of the browser build even if
+        // the containing file is first loaded by another bundle.
+        onDemandState.processWebWorker = angularTransforms.createOptions(
+          true,
+          () => {},
+        ).processWebWorker;
+      }
+      let pendingParseWarnings: PartialMessage[] = [];
+      let shouldRunDeferredDiagnostics = false;
+      let onStartCompleted = false;
+
+      // Files loaded by this bundle during the current build
+      const loadedFiles = new Set<string>();
+
+      build.onStart(async () => {
+        onStartCompleted = false;
+        try {
+          return await startBuild();
+        } finally {
+          onStartCompleted = true;
+        }
+      });
 
       // eslint-disable-next-line max-lines-per-function
-      build.onStart(async () => {
+      async function startBuild(): Promise<OnStartResult> {
         hasCompilationErrors = true;
+        shouldRunDeferredDiagnostics = false;
+        loadedFiles.clear();
+        if (hasTransformFile && !pluginOptions.sourceFileCache) {
+          // Modified files are unknown without a source file cache so nothing can be reused
+          typeScriptFileCache.clear();
+        }
         await initializeHash();
 
         const result: OnStartResult = {
@@ -167,12 +213,23 @@ export function createCompilerPlugin(
           const compilerOptions = await angularCompilationContext.getCompilerOptions();
           shouldTsIgnoreJs = !compilerOptions.allowJs;
           useTypeScriptTranspilation = !!compilerOptions['_useTypeScriptTranspilation'];
+          angularTransforms.reset();
+          pendingParseWarnings = [];
+          pluginOptions.sourceFileCache?.modifiedFiles.forEach((file) =>
+            additionalResults.delete(file),
+          );
 
           return result;
         }
 
         angularCompilationContext.markAsInProgress();
+        onDemandState.resetClaims();
+        if (!pluginOptions.sourceFileCache) {
+          onDemandState.clear();
+        }
         const compilation = angularCompilationContext.compilation;
+        angularTransforms.reset();
+        pendingParseWarnings = [];
 
         // Reset debug performance tracking
         resetCumulativeDurations();
@@ -185,6 +242,13 @@ export function createCompilerPlugin(
           // TODO: Differentiate between changed input files and stale output files
           modifiedFiles = referencedFileTracker.update(pluginOptions.sourceFileCache.modifiedFiles);
           pluginOptions.sourceFileCache.invalidate(modifiedFiles);
+          // On-demand transforms do not repopulate `typeScriptFileCache` via `emitAffectedFiles`,
+          // so evict invalidated entries here so `onLoad` re-transforms them.
+          if (compilation.transformFile) {
+            for (const file of onDemandState.invalidate(modifiedFiles)) {
+              typeScriptFileCache.delete(file);
+            }
+          }
           // External runtime styles are invalidated and rebuilt at the beginning of a rebuild to avoid
           // the need to execute the application bundler for component style only changes.
           if (!pluginOptions.externalRuntimeStyles) {
@@ -230,9 +294,34 @@ export function createCompilerPlugin(
               resultSource += `?class=${className}&order=${order}`;
             }
 
-            (result.warnings ??= []).push(...stylesheetResult.warnings);
+            // The start result has already been consumed when processing an on-demand transform
+            const isOnDemand = hasTransformFile && onStartCompleted;
+            if (isOnDemand) {
+              const { warnings } = stylesheetResult;
+              additionalResults.delete(resultSource);
+              onDemandState.recordResult(
+                resultSource,
+                containingFile,
+                stylesheetResult.errors
+                  ? { warnings, errors: stylesheetResult.errors }
+                  : {
+                      warnings,
+                      outputFiles: stylesheetResult.outputFiles,
+                      metafile: stylesheetResult.metafile,
+                    },
+              );
+              if (stylesheetFile) {
+                // Ensures a failed stylesheet is processed again once it has been fixed
+                referencedFileTracker.add(containingFile, [stylesheetFile]);
+              }
+            } else {
+              (result.warnings ??= []).push(...stylesheetResult.warnings);
+            }
+
             if (stylesheetResult.errors) {
-              (result.errors ??= []).push(...stylesheetResult.errors);
+              if (!isOnDemand) {
+                (result.errors ??= []).push(...stylesheetResult.errors);
+              }
 
               const { referencedFiles } = stylesheetResult;
               if (referencedFiles) {
@@ -247,10 +336,12 @@ export function createCompilerPlugin(
 
             const { contents, outputFiles, metafile, referencedFiles } = stylesheetResult;
 
-            additionalResults.set(resultSource, {
-              outputFiles,
-              metafile,
-            });
+            if (!isOnDemand) {
+              additionalResults.set(resultSource, {
+                outputFiles,
+                metafile,
+              });
+            }
 
             if (referencedFiles) {
               referencedFileTracker.add(containingFile, referencedFiles);
@@ -261,54 +352,6 @@ export function createCompilerPlugin(
             }
 
             return contents;
-          },
-          processWebWorker(workerFile, containingFile) {
-            const fullWorkerPath = path.join(path.dirname(containingFile), workerFile);
-            // The synchronous API must be used due to this callback being invoked from the
-            // synchronous post-emit Angular source transform (`transformAngularCode`).
-            const workerResult = bundleWebWorker(build, pluginOptions, fullWorkerPath);
-
-            (result.warnings ??= []).push(...workerResult.warnings);
-            if (workerResult.errors.length > 0) {
-              (result.errors ??= []).push(...workerResult.errors);
-              // Track worker file errors to allow rebuilds on changes
-              referencedFileTracker.add(
-                containingFile,
-                workerResult.errors
-                  .map((error) => error.location?.file)
-                  .filter((file): file is string => !!file)
-                  .map((file) => path.join(build.initialOptions.absWorkingDir ?? '', file)),
-              );
-              additionalResults.set(fullWorkerPath, { errors: result.errors });
-
-              // Return the original path if the build failed
-              return workerFile;
-            }
-
-            assert('outputFiles' in workerResult, 'Invalid web worker bundle result.');
-            additionalResults.set(fullWorkerPath, {
-              outputFiles: workerResult.outputFiles,
-              metafile: workerResult.metafile,
-            });
-
-            referencedFileTracker.add(
-              containingFile,
-              Object.keys(workerResult.metafile.inputs).map((input) =>
-                path.join(build.initialOptions.absWorkingDir ?? '', input),
-              ),
-            );
-
-            // Return bundled worker file entry name to be used in the built output
-            const workerCodeFile = workerResult.outputFiles.find((file) =>
-              /^worker-[A-Z0-9]{8}.[cm]?js$/.test(path.basename(file.path)),
-            );
-            assert(workerCodeFile, 'Web Worker bundled code file should always be present.');
-            const workerCodePath = path.relative(
-              build.initialOptions.outdir ?? '',
-              workerCodeFile.path,
-            );
-
-            return workerCodePath.replaceAll('\\', '/');
           },
         };
 
@@ -387,9 +430,25 @@ export function createCompilerPlugin(
         if (!compilation.transformFile) {
           try {
             await profileAsync('NG_EMIT_TS', async () => {
-              for (const { filename, contents } of await compilation.emitAffectedFiles()) {
-                typeScriptFileCache.set(path.normalize(filename), contents);
-              }
+              const emittedFiles = [...(await compilation.emitAffectedFiles())];
+              const transformOptions = angularTransforms.createOptions(
+                // JIT output is always JavaScript since TypeScript performs the emit in that mode
+                useTypeScriptTranspilation || !!pluginOptions.jit,
+                (warnings) => {
+                  (result.warnings ??= []).push(...warnings);
+                },
+                (warning) => {
+                  pendingParseWarnings.push(warning);
+                },
+              );
+              await Promise.all(
+                emittedFiles.map(async ({ filename, contents }) => {
+                  const transformed = /\.map$|\.d\.[cm]?ts$/i.test(filename)
+                    ? contents
+                    : await transformAngularCode(filename, contents, transformOptions);
+                  typeScriptFileCache.set(path.normalize(filename), transformed);
+                }),
+              );
             });
           } catch (error) {
             (result.errors ??= []).push({
@@ -404,37 +463,25 @@ export function createCompilerPlugin(
             });
           }
 
-          const diagnosticModes = useTypeChecking
-            ? DiagnosticModes.All
-            : DiagnosticModes.All & ~DiagnosticModes.Semantic;
-          diagnosticsPromise = compilation.diagnoseFiles(diagnosticModes).catch((error) => ({
-            errors: [
-              {
-                text: 'Angular compilation diagnostics failed.',
-                notes: [
-                  {
-                    text: error instanceof Error ? (error.stack ?? error.message) : String(error),
-                  },
-                ],
-              },
-            ],
-          }));
-        }
+          diagnosticsPromise = runDiagnostics(compilation);
 
-        // Add errors from failed additional results.
-        // This must be done after emit to capture latest web worker results.
-        for (const { errors } of additionalResults.values()) {
-          if (errors) {
-            (result.errors ??= []).push(...errors);
+          // Add errors from failed additional results.
+          // This must be done after emit to capture latest web worker results.
+          // On-demand transforms bundle web workers while loading files and report them in `onEnd`.
+          for (const { errors } of additionalResults.values()) {
+            if (errors) {
+              (result.errors ??= []).push(...errors);
+            }
           }
+        } else {
+          shouldRunDeferredDiagnostics = true;
         }
 
         // Store referenced files for updated file watching if enabled
+        angularCompilationContext.setReferencedFiles(referencedFiles);
         if (pluginOptions.sourceFileCache) {
-          pluginOptions.sourceFileCache.referencedFiles = [
-            ...referencedFiles,
-            ...referencedFileTracker.referencedFiles,
-          ];
+          pluginOptions.sourceFileCache.referencedFiles =
+            angularCompilationContext.getReferencedFiles();
         }
 
         hasCompilationErrors = !!result.errors?.length;
@@ -445,7 +492,7 @@ export function createCompilerPlugin(
         angularCompilationContext.markAsReady(hasCompilationErrors);
 
         return result;
-      });
+      }
 
       build.onLoad({ filter: /\.[cm]?[jt]sx?$/ }, async (args) => {
         const request = rewriteForBazel(
@@ -463,20 +510,26 @@ export function createCompilerPlugin(
         // cache is later stored to disk, then the options that affect transform output
         // would need to be added to the key as well as a check for any change of content.
         let contents = typeScriptFileCache.get(request);
-        let directContents: string | undefined;
+        loadedFiles.add(request);
 
-        if (contents === undefined && compilation?.transformFile) {
+        if (!hasCompilationErrors && contents === undefined && hasTransformFile) {
           try {
-            directContents = await readFile(request, 'utf-8');
-            const transformResult = await compilation.transformFile(request, directContents);
-            if (transformResult) {
-              contents = transformResult.contents;
-              if (transformResult.watchFiles) {
-                referencedFileTracker.add(request, transformResult.watchFiles);
-              }
+            contents = await onDemandState.transform(request, () =>
+              transformOnDemand(request, isJS),
+            );
+            if (contents !== undefined && !typeScriptFileCache.has(request)) {
+              // The transform may have been started by a bundle with a different cache
+              typeScriptFileCache.set(request, contents);
             }
           } catch (error) {
+            // Continue to watch the previous dependencies since one may have caused the failure
+            const watchFiles = [...onDemandState.getWatchFiles(request)];
+            for (const file of [request, ...watchFiles]) {
+              referencedFileTracker.restore(file);
+            }
+
             return {
+              watchFiles,
               errors: [
                 {
                   text: 'Angular compilation transform failed.',
@@ -510,7 +563,7 @@ export function createCompilerPlugin(
 
           // Evaluate whether the file requires the Angular compiler transpilation.
           // If not, issue a warning but allow bundler to process the file (no type-checking).
-          directContents ??= await readFile(request, 'utf-8');
+          const directContents = await readFile(request, 'utf-8');
           if (!requiresAngularCompiler(directContents)) {
             return {
               warnings: [createMissingFileDiagnostic(request, args.path, diangosticRoot, false)],
@@ -553,6 +606,7 @@ export function createCompilerPlugin(
           contents,
           loader,
           resolveDir: path.dirname(request),
+          watchFiles: hasTransformFile ? [...onDemandState.getWatchFiles(request)] : undefined,
         };
       });
 
@@ -624,9 +678,22 @@ export function createCompilerPlugin(
         // Ensure other compilations are unblocked if the main compilation throws during start
         if (angularCompilationContext.isPrimary()) {
           angularCompilationContext.markAsReady(hasCompilationErrors);
+        } else if (hasTransformFile) {
+          // The primary build has priority for results used by multiple bundles
+          await angularCompilationContext.waitUntilLoaded;
         }
 
-        for (const { outputFiles, metafile } of additionalResults.values()) {
+        const buildResults: OnDemandBuildResult[] = [...additionalResults.values()];
+        if (hasTransformFile) {
+          const collected = onDemandState.collect(angularCompilationContext, loadedFiles);
+          buildResults.push(...collected.results);
+          pendingParseWarnings.push(...collected.parseWarnings);
+        }
+        if (angularCompilationContext.isPrimary()) {
+          angularCompilationContext.markAsLoaded();
+        }
+
+        for (const { outputFiles, metafile } of buildResults) {
           // Add any additional output files to the main output files
           if (outputFiles?.length) {
             result.outputFiles?.push(...outputFiles);
@@ -656,28 +723,106 @@ export function createCompilerPlugin(
           }
         }
 
-        logCumulativeDurations();
+        let onEndErrors: PartialMessage[] | undefined;
+        let onEndWarnings: PartialMessage[] | undefined;
+
+        if (hasTransformFile) {
+          for (const { errors, warnings } of buildResults) {
+            if (errors?.length) {
+              (onEndErrors ??= []).push(...errors);
+            }
+            if (warnings?.length) {
+              (onEndWarnings ??= []).push(...warnings);
+            }
+          }
+          if (pluginOptions.sourceFileCache) {
+            pluginOptions.sourceFileCache.referencedFiles =
+              angularCompilationContext.getReferencedFiles();
+          }
+        }
+
+        if (shouldRunDeferredDiagnostics && compilation) {
+          shouldRunDeferredDiagnostics = false;
+          diagnosticsPromise = runDiagnostics(compilation);
+        }
 
         if (diagnosticsPromise) {
           try {
             const diagnostics = await diagnosticsPromise;
-            const errors = diagnostics.errors?.length ? diagnostics.errors : undefined;
-            const warnings = diagnostics.warnings?.length ? diagnostics.warnings : undefined;
-
-            if (errors || warnings) {
-              return { errors, warnings };
+            if (diagnostics.errors?.length) {
+              (onEndErrors ??= []).push(...diagnostics.errors);
+            }
+            if (diagnostics.warnings?.length) {
+              (onEndWarnings ??= []).push(...diagnostics.warnings);
             }
           } finally {
             diagnosticsPromise = undefined;
           }
         }
+
+        logCumulativeDurations();
+
+        if (pendingParseWarnings.length > 0) {
+          const unsuppressed = filterUnsuppressedParseWarnings(
+            pendingParseWarnings,
+            [...result.errors, ...(onEndErrors ?? [])],
+            build.initialOptions.absWorkingDir ?? process.cwd(),
+            pluginOptions.fileReplacements,
+          );
+          if (unsuppressed.length > 0) {
+            (onEndWarnings ??= []).push(...unsuppressed);
+          }
+          pendingParseWarnings = [];
+        }
+
+        if (onEndErrors || onEndWarnings) {
+          return { errors: onEndErrors, warnings: onEndWarnings };
+        }
       });
 
       build.onDispose(() => {
-        void angularCompilationContext.dispose();
+        void angularCompilationContext.release();
         void javascriptTransformer.close();
         void cacheStore?.close();
       });
+
+      /**
+       * Transforms a file and records its dependencies and diagnostics for use by all bundles.
+       * @returns The transformed code or undefined if the file is not part of the compilation.
+       */
+      async function transformOnDemand(
+        request: string,
+        isJS: boolean,
+      ): Promise<string | undefined> {
+        const transformResult = await angularCompilationContext.transformFile(
+          request,
+          await readFile(request, 'utf-8'),
+        );
+        if (!transformResult) {
+          return undefined;
+        }
+
+        const parseWarnings: PartialMessage[] = [];
+        const transformOptions = angularTransforms.createOptions(
+          useTypeScriptTranspilation || isJS,
+          // Worker warnings are recorded with the worker result
+          () => {},
+          (warning) => {
+            parseWarnings.push(warning);
+          },
+        );
+        const contents = await transformAngularCode(request, transformResult.contents, {
+          ...transformOptions,
+          processWebWorker: onDemandState.processWebWorker ?? transformOptions.processWebWorker,
+        });
+
+        const watchFiles = transformResult.watchFiles ?? [];
+        referencedFileTracker.add(request, watchFiles);
+        onDemandState.recordFile(request, { watchFiles, parseWarnings });
+        typeScriptFileCache.set(request, contents);
+
+        return contents;
+      }
 
       /**
        * Checks if the file has side-effects when `advancedOptimizations` is enabled.
@@ -696,6 +841,27 @@ export function createCompilerPlugin(
       }
     },
   };
+}
+
+async function runDiagnostics(
+  compilation: AngularCompilation,
+): ReturnType<AngularCompilation['diagnoseFiles']> {
+  const diagnosticModes = useTypeChecking
+    ? DiagnosticModes.All
+    : DiagnosticModes.All & ~DiagnosticModes.Semantic;
+
+  return compilation.diagnoseFiles(diagnosticModes).catch((error) => ({
+    errors: [
+      {
+        text: 'Angular compilation diagnostics failed.',
+        notes: [
+          {
+            text: error instanceof Error ? (error.stack ?? error.message) : String(error),
+          },
+        ],
+      },
+    ],
+  }));
 }
 
 async function bundleExternalStylesheet(
@@ -724,36 +890,6 @@ async function bundleExternalStylesheet(
       outputFiles,
       metafile,
     });
-  }
-}
-
-function bundleWebWorker(
-  build: PluginBuild,
-  pluginOptions: CompilerPluginOptions,
-  workerFile: string,
-) {
-  try {
-    return build.esbuild.buildSync({
-      ...build.initialOptions,
-      platform: 'browser',
-      write: false,
-      bundle: true,
-      metafile: true,
-      format: 'esm',
-      entryNames: 'worker-[hash]',
-      chunkNames: 'worker-chunk-[hash]',
-      entryPoints: [workerFile],
-      sourcemap: pluginOptions.sourcemap,
-      // Zone.js is not used in Web workers so no need to disable
-      supported: undefined,
-      // Plugins are not supported in sync esbuild calls
-      plugins: undefined,
-    });
-  } catch (error) {
-    if (error && typeof error === 'object' && 'errors' in error && 'warnings' in error) {
-      return error as BuildFailure;
-    }
-    throw error;
   }
 }
 

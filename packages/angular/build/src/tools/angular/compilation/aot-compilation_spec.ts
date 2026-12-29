@@ -69,7 +69,6 @@ describe('AotCompilation', () => {
     return {
       modifiedFiles,
       transformStylesheet: async () => null,
-      processWebWorker: () => '',
     };
   }
 
@@ -110,7 +109,7 @@ describe('AotCompilation', () => {
         // only place ngtsc persists its analyzed incremental state. It must still carry over to
         // every following rebuild, including the emits recorded during the previous rebuild.
         const projectDir = await createProject(isolatedModules);
-        const compilation = new AotCompilation(/* browserOnlyBuild */ true);
+        const compilation = new AotCompilation();
 
         await compilation.initialize(join(projectDir, 'tsconfig.json'), hostOptions());
         expect(await emit(compilation, diagnosticModesWithoutTypeChecking)).toEqual([
@@ -136,7 +135,7 @@ describe('AotCompilation', () => {
 
     const projectDir = await createProject();
     const tsconfig = join(projectDir, 'tsconfig.json');
-    const compilation = new AotCompilation(/* browserOnlyBuild */ true);
+    const compilation = new AotCompilation();
 
     await compilation.initialize(tsconfig, hostOptions());
     expect(await emit(compilation, DiagnosticModes.All)).toEqual([

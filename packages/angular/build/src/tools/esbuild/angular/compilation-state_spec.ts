@@ -171,8 +171,81 @@ describe('compilation-state', () => {
 
       expect(standalone.isPrimary()).toBe(false);
       expect(standalone.compilation).toBeUndefined();
+      expect(standalone.hasTransformFile).toBe(false);
+      expect(await standalone.transformFile('/src/a.ts', '')).toBeNull();
+      expect(standalone.getReferencedFiles()).toEqual([]);
+      await expectAsync(standalone.waitUntilLoaded).toBeResolved();
       expect(await standalone.waitUntilReady).toBe(false);
       expect(await standalone.getCompilerOptions()).toEqual({});
+    });
+
+    it('keeps an on-demand compilation open until every bundle is released', async () => {
+      const close = jasmine.createSpy('close').and.resolveTo();
+      const primary = new PrimaryCompilationContext({
+        ...mockCompilation,
+        close,
+        transformFile: async () => null,
+      });
+      const secondary = primary.createSecondaryContext();
+      primary.retain();
+      secondary.retain();
+
+      await primary.release();
+      expect(close).not.toHaveBeenCalled();
+
+      await secondary.release();
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes an emitted compilation once the primary bundle is released', async () => {
+      const primary = new PrimaryCompilationContext(mockCompilation);
+      const secondary = primary.createSecondaryContext();
+      primary.retain();
+      secondary.retain();
+
+      await primary.release();
+      expect(mockCompilation.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for the primary bundle to load', async () => {
+      const primary = new PrimaryCompilationContext(mockCompilation);
+      const secondary = primary.createSecondaryContext();
+
+      const loaded = secondary.waitUntilLoaded;
+      await expectAsync(loaded).toBePending();
+      primary.markAsLoaded();
+      await expectAsync(loaded).toBeResolved();
+
+      primary.markAsInProgress();
+      await expectAsync(secondary.waitUntilLoaded).toBePending();
+    });
+
+    it('delegates transformFile, shared referenced files, and on-demand state to primary', async () => {
+      const transformFile = jasmine
+        .createSpy<NonNullable<AngularCompilation['transformFile']>>('transformFile')
+        .and.resolveTo({ contents: 'transformed', watchFiles: ['/src/a.html'] });
+      const compilationWithTransform: AngularCompilation = {
+        ...mockCompilation,
+        transformFile,
+      };
+      const primary = new PrimaryCompilationContext(compilationWithTransform);
+      const secondary = primary.createSecondaryContext();
+
+      expect(primary.hasTransformFile).toBe(true);
+      expect(secondary.hasTransformFile).toBe(true);
+      expect(secondary.compilation).toBeUndefined();
+      expect(await secondary.transformFile('/src/server.ts', 'source')).toEqual({
+        contents: 'transformed',
+        watchFiles: ['/src/a.html'],
+      });
+      expect(transformFile).toHaveBeenCalledOnceWith('/src/server.ts', 'source');
+
+      primary.setReferencedFiles(['/src/main.ts']);
+      secondary.referencedFileTracker.add('/src/server.ts', ['/src/server.html']);
+      expect(secondary.getReferencedFiles()).toEqual(
+        jasmine.arrayWithExactContents(['/src/main.ts', '/src/server.html']),
+      );
+      expect(secondary.onDemandState).toBe(primary.onDemandState);
     });
   });
 });
