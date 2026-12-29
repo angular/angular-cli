@@ -87,19 +87,25 @@ export default async function () {
   );
 
   // Case 4: Opt back into Rollup (requires manual install since it's an optional peer dependency)
-  await installPackage('rollup@4.62.0');
-  try {
-    await execWithEnv('ng', ['build', '--output-hashing=none'], {
-      ...process.env,
-      NG_BUILD_CHUNKS_ROLLDOWN: 'false',
-      NG_BUILD_OPTIMIZE_CHUNKS: 'true',
-    });
-    const filesRollup = await readdir('dist/test-project/browser');
-    const jsFilesRollup = filesRollup.filter((f) => f.endsWith('.js'));
+  // Verify both supported major versions (4.x and 5.x).
+  for (const rollupVersion of ['4.62.0', '5.2.1']) {
+    await installPackage(`rollup@${rollupVersion}`);
+    try {
+      await execWithEnv('ng', ['build', '--output-hashing=none'], {
+        ...process.env,
+        NG_BUILD_CHUNKS_ROLLDOWN: 'false',
+        NG_BUILD_OPTIMIZE_CHUNKS: 'true',
+      });
+      const filesRollup = await readdir('dist/test-project/browser');
+      const jsFilesRollup = filesRollup.filter((f) => f.endsWith('.js'));
 
-    assert.ok(jsFilesRollup.length > 0, 'Expected Rollup build to produce output files.');
-  } finally {
-    // Clean up
-    await uninstallPackage('rollup');
+      assert.ok(
+        jsFilesRollup.length > 0,
+        `Expected Rollup ${rollupVersion} build to produce output files.`,
+      );
+    } finally {
+      // Clean up
+      await uninstallPackage('rollup');
+    }
   }
 }
