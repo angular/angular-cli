@@ -23,6 +23,9 @@ export interface DeclarationToNgModuleOptions {
 
   /** Whether the type is part of the class name. Defaults to `true`. */
   addTypeToClassName?: boolean;
+
+  /** Whether the generated file uses a default export. Defaults to `false`. */
+  exportDefault?: boolean;
   skipImport?: boolean;
   standalone?: boolean;
 }
@@ -49,7 +52,13 @@ export function addDeclarationToNgModule(options: DeclarationToNgModuleOptions):
     const classifiedName =
       strings.classify(options.name) +
       (options.type && options.addTypeToClassName !== false ? strings.classify(options.type) : '');
-    const changes = addDeclarationToModule(source, modulePath, classifiedName, importPath);
+    const changes = addDeclarationToModule(
+      source,
+      modulePath,
+      classifiedName,
+      importPath,
+      options.exportDefault,
+    );
 
     if (options.export) {
       changes.push(...addSymbolToNgModuleMetadata(source, modulePath, 'exports', classifiedName));

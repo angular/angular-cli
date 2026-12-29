@@ -529,6 +529,24 @@ describe('Component Schematic', () => {
       expect(appModule).not.toContain('FooComponent');
     });
 
+    it('should use a default import in the module when exportDefault is true', async () => {
+      const options = {
+        ...defaultNonStandaloneOptions,
+        module: 'app-module.ts',
+        exportDefault: true,
+        export: true,
+      };
+
+      const tree = await schematicRunner.runSchematic('component', options, appTree);
+      const component = tree.readContent('/projects/baz/src/app/foo/foo.component.ts');
+      const appModule = tree.readContent('/projects/baz/src/app/app-module.ts');
+
+      expect(component).toContain('export default class FooComponent {');
+      expect(appModule).toContain(`import FooComponent from './foo/foo.component';`);
+      expect(appModule).toMatch(/declarations: \[\n\s*App,\n\s*FooComponent\n/);
+      expect(appModule).toMatch(/exports: \[\n\s*FooComponent\n/);
+    });
+
     it('should respect the sourceRoot value', async () => {
       const config = JSON.parse(appTree.readContent('/angular.json'));
       config.projects.baz.sourceRoot = 'projects/baz/custom';

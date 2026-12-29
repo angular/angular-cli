@@ -376,6 +376,7 @@ export function addSymbolToNgModuleMetadata(
   metadataField: string,
   symbolName: string,
   importPath: string | null = null,
+  isDefault = false,
 ): Change[] {
   const nodes = getDecoratorMetadata(source, 'NgModule', '@angular/core');
   const node = nodes[0];
@@ -416,7 +417,7 @@ ${' '.repeat(4)}${symbolName}
     if (importPath !== null) {
       return [
         new InsertChange(ngModulePath, position, toInsert),
-        insertImport(source, ngModulePath, symbolName.replace(/\..*$/, ''), importPath),
+        insertImport(source, ngModulePath, symbolName.replace(/\..*$/, ''), importPath, isDefault),
       ];
     } else {
       return [new InsertChange(ngModulePath, position, toInsert)];
@@ -467,7 +468,7 @@ ${' '.repeat(4)}${symbolName}
   if (importPath !== null) {
     return [
       new InsertChange(ngModulePath, position, toInsert),
-      insertImport(source, ngModulePath, symbolName.replace(/\..*$/, ''), importPath),
+      insertImport(source, ngModulePath, symbolName.replace(/\..*$/, ''), importPath, isDefault),
     ];
   }
 
@@ -483,6 +484,7 @@ export function addDeclarationToModule(
   modulePath: string,
   classifiedName: string,
   importPath: string,
+  isDefault = false,
 ): Change[] {
   return addSymbolToNgModuleMetadata(
     source,
@@ -490,6 +492,7 @@ export function addDeclarationToModule(
     'declarations',
     classifiedName,
     importPath,
+    isDefault,
   );
 }
 
