@@ -542,6 +542,12 @@ export default class UpdateCommandModule extends CommandModule<UpdateCommandArgs
       return 1;
     }
 
+    if (plan.packagesToUpdate.size === 0) {
+      logger.info('Nothing to be done.');
+
+      return 0;
+    }
+
     const packageJsonPath = path.join(this.context.root, 'package.json');
     let originalPackageJsonContent: string | undefined;
     try {
