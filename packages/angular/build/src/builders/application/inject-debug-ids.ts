@@ -31,8 +31,6 @@ export function injectDebugIds(outputFiles: BuildOutputFile[]): void {
     filesByPath.set(file.path, file);
   }
 
-  const encoder = new TextEncoder();
-
   for (const file of outputFiles) {
     if (file.type !== BuildOutputFileType.Browser || !file.path.endsWith('.js')) {
       continue;
@@ -43,10 +41,8 @@ export function injectDebugIds(outputFiles: BuildOutputFile[]): void {
       continue;
     }
 
-    const mapText = map.text;
-    const mapTextForHash = stripDebugIdFromSourceMap(mapText);
-    const id = generateDebugId(mapTextForHash);
-    file.contents = encoder.encode(injectDebugIdIntoJs(file.text, id));
-    map.contents = encoder.encode(injectDebugIdIntoSourceMap(mapText, id));
+    const id = generateDebugId(stripDebugIdFromSourceMap(map.contents));
+    file.contents = injectDebugIdIntoJs(file.contents, id);
+    map.contents = injectDebugIdIntoSourceMap(map.contents, id);
   }
 }
