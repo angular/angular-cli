@@ -16,7 +16,7 @@ describe('jitBootstrapTransformer', () => {
   const transformSource = (
     sourceCode: string,
     options?: Partial<AngularTransformOptions> & { filename?: string },
-  ): string => {
+  ): Promise<string> => {
     const { filename = defaultFilename, ...transformOptions } = options ?? {};
 
     return transformAngularCode(filename, sourceCode, {
@@ -25,7 +25,10 @@ describe('jitBootstrapTransformer', () => {
     });
   };
 
-  function emitAndTransform(files: Record<string, string>, entryFile = defaultFilename): string {
+  async function emitAndTransform(
+    files: Record<string, string>,
+    entryFile = defaultFilename,
+  ): Promise<string> {
     const compilerOptions: ts.CompilerOptions = {
       target: ts.ScriptTarget.ES2022,
       module: ts.ModuleKind.ES2022,
@@ -87,8 +90,8 @@ describe('jitBootstrapTransformer', () => {
     export interface PlatformHelper {}
   `;
 
-  it('replaces platformBrowserDynamic and removes its import when no other specifiers remain', () => {
-    const output = emitAndTransform({
+  it('replaces platformBrowserDynamic and removes its import when no other specifiers remain', async () => {
+    const output = await emitAndTransform({
       '/project/node_modules/@angular/platform-browser-dynamic/index.d.ts':
         platformBrowserDynamicStub,
       '/project/src/app.module.ts': 'export class AppModule {}',
@@ -107,8 +110,8 @@ describe('jitBootstrapTransformer', () => {
     expect(parseSync(defaultFilename, output, { lang: 'js' }).errors).toEqual([]);
   });
 
-  it('removes only platformBrowserDynamic specifier when another runtime export from the same module is used', () => {
-    const output = emitAndTransform({
+  it('removes only platformBrowserDynamic specifier when another runtime export from the same module is used', async () => {
+    const output = await emitAndTransform({
       '/project/node_modules/@angular/platform-browser-dynamic/index.d.ts':
         platformBrowserDynamicStub,
       '/project/src/app.module.ts': 'export class AppModule {}',
@@ -128,7 +131,7 @@ describe('jitBootstrapTransformer', () => {
     expect(parseSync(defaultFilename, output, { lang: 'js' }).errors).toEqual([]);
   });
 
-  it('preserves other specifiers in raw isolatedModules TypeScript for downstream esbuild elision', () => {
+  it('preserves other specifiers in raw isolatedModules TypeScript for downstream esbuild elision', async () => {
     const source = [
       `import { platformBrowserDynamic, type PlatformHelper, VERSION } from '@angular/platform-browser-dynamic';`,
       `import { AppModule } from './app.module';`,
@@ -138,7 +141,7 @@ describe('jitBootstrapTransformer', () => {
       '',
     ].join('\n');
 
-    const output = transformSource(source);
+    const output = await transformSource(source);
     expect(output).toContain(
       `import { type PlatformHelper, VERSION } from '@angular/platform-browser-dynamic';`,
     );
@@ -147,43 +150,43 @@ describe('jitBootstrapTransformer', () => {
     expect(parseSync(defaultFilename, output).errors).toEqual([]);
   });
 
-  it('replaces platformBrowserDynamic imported from a local barrel re-export', () => {
+  it('replaces platformBrowserDynamic imported from a local barrel re-export', async () => {
     const source = [
       `import { platformBrowserDynamic } from './platform-reexport';`,
       `platformBrowserDynamic().bootstrapModule(AppModule);`,
     ].join('\n');
 
-    const output = transformSource(source);
+    const output = await transformSource(source);
     expect(output).not.toContain('./platform-reexport');
     expect(output).toContain(`__NgCli_bootstrap_1.platformBrowser().bootstrapModule(AppModule);`);
   });
 
-  it('handles first, middle, last, trailing-comma, and commented named specifier removals', () => {
-    const first = transformSource(
+  it('handles first, middle, last, trailing-comma, and commented named specifier removals', async () => {
+    const first = await transformSource(
       `import { platformBrowserDynamic, A } from 'm';\nplatformBrowserDynamic();\n`,
     );
     expect(first).toContain(`import { A } from 'm';`);
     expect(parseSync(defaultFilename, first).errors).toEqual([]);
 
-    const middle = transformSource(
+    const middle = await transformSource(
       `import { A, platformBrowserDynamic, B } from 'm';\nplatformBrowserDynamic();\n`,
     );
     expect(middle).toContain(`import { A, B } from 'm';`);
     expect(parseSync(defaultFilename, middle).errors).toEqual([]);
 
-    const last = transformSource(
+    const last = await transformSource(
       `import { A, platformBrowserDynamic } from 'm';\nplatformBrowserDynamic();\n`,
     );
     expect(last).toContain(`import { A } from 'm';`);
     expect(parseSync(defaultFilename, last).errors).toEqual([]);
 
-    const lastTrailingComma = transformSource(
+    const lastTrailingComma = await transformSource(
       `import { A, platformBrowserDynamic, } from 'm';\nplatformBrowserDynamic();\n`,
     );
     expect(lastTrailingComma).toContain(`import { A, } from 'm';`);
     expect(parseSync(defaultFilename, lastTrailingComma).errors).toEqual([]);
 
-    const lastWithComment = transformSource(
+    const lastWithComment = await transformSource(
       [
         `import {`,
         `  A, // keep comment`,
@@ -198,7 +201,7 @@ describe('jitBootstrapTransformer', () => {
     expect(parseSync(defaultFilename, lastWithComment).errors).toEqual([]);
   });
 
-  it('removes specifiers separated by whitespace other than spaces and line breaks', () => {
+  it('removes specifiers separated by whitespace other than spaces and line breaks', async () => {
     // No-break space, form feed, vertical tab, and line separator.
     for (const ws of ['\u00A0', '\f', '\v', '\u2028']) {
       const cases: [importText: string, expected: string][] = [
@@ -214,7 +217,7 @@ describe('jitBootstrapTransformer', () => {
 
       for (const [importText, expected] of cases) {
         const context = JSON.stringify(importText);
-        const output = transformSource(`${importText}\nplatformBrowserDynamic();\n`);
+        const output = await transformSource(`${importText}\nplatformBrowserDynamic();\n`);
         expect(output).withContext(context).toContain(expected);
         expect(output).withContext(context).not.toContain('platformBrowserDynamic');
         expect(parseSync(defaultFilename, output).errors).withContext(context).toEqual([]);
@@ -222,43 +225,43 @@ describe('jitBootstrapTransformer', () => {
     }
   });
 
-  it('handles default + named and default + namespace import combinations', () => {
-    const defaultPlusSoleNamed = transformSource(
+  it('handles default + named and default + namespace import combinations', async () => {
+    const defaultPlusSoleNamed = await transformSource(
       `import Def, { platformBrowserDynamic } from 'm';\nexport { Def };\nplatformBrowserDynamic();\n`,
     );
     expect(defaultPlusSoleNamed).toContain(`import Def from 'm';`);
     expect(defaultPlusSoleNamed).not.toContain('{}');
     expect(parseSync(defaultFilename, defaultPlusSoleNamed).errors).toEqual([]);
 
-    const defaultPlusTrailingCommaNamed = transformSource(
+    const defaultPlusTrailingCommaNamed = await transformSource(
       `import Def, { platformBrowserDynamic, } from 'm';\nexport { Def };\nplatformBrowserDynamic();\n`,
     );
     expect(defaultPlusTrailingCommaNamed).toContain(`import Def from 'm';`);
     expect(parseSync(defaultFilename, defaultPlusTrailingCommaNamed).errors).toEqual([]);
 
-    const defaultRemovedPlusNamed = transformSource(
+    const defaultRemovedPlusNamed = await transformSource(
       `import platformBrowserDynamic, { A } from 'm';\nexport { A };\nplatformBrowserDynamic();\n`,
     );
     expect(defaultRemovedPlusNamed).toContain(`import { A } from 'm';`);
     expect(parseSync(defaultFilename, defaultRemovedPlusNamed).errors).toEqual([]);
 
-    const defaultPlusNamespace = transformSource(
+    const defaultPlusNamespace = await transformSource(
       `import Def, * as platformBrowserDynamic from 'm';\nexport { Def };\nplatformBrowserDynamic();\n`,
     );
     expect(defaultPlusNamespace).toContain(`import Def from 'm';`);
     expect(parseSync(defaultFilename, defaultPlusNamespace).errors).toEqual([]);
   });
 
-  it('never leaves an empty import when removing the sole specifier', () => {
+  it('never leaves an empty import when removing the sole specifier', async () => {
     const source = `import { platformBrowserDynamic } from '@angular/platform-browser-dynamic';\nplatformBrowserDynamic();\n`;
-    const output = transformSource(source);
+    const output = await transformSource(source);
 
     expect(output).not.toContain('@angular/platform-browser-dynamic');
     expect(output).not.toContain('import {}');
     expect(parseSync(defaultFilename, output).errors).toEqual([]);
   });
 
-  it('keeps the import when a remaining runtime reference exists', () => {
+  it('keeps the import when a remaining runtime reference exists', async () => {
     const cases = [
       `import { platformBrowserDynamic } from 'm';\nexport const fn = platformBrowserDynamic;\nplatformBrowserDynamic();\n`,
       `import { platformBrowserDynamic } from 'm';\nexport { platformBrowserDynamic };\nplatformBrowserDynamic();\n`,
@@ -267,13 +270,13 @@ describe('jitBootstrapTransformer', () => {
     ];
 
     for (const source of cases) {
-      const output = transformSource(source);
+      const output = await transformSource(source);
       expect(output).withContext(source).toContain(`import { platformBrowserDynamic } from 'm';`);
       expect(output).withContext(source).toContain(`__NgCli_bootstrap_1.platformBrowser()`);
     }
   });
 
-  it('ignores non-reference positions and type-only references when checking import usage', () => {
+  it('ignores non-reference positions and type-only references when checking import usage', async () => {
     const source = [
       `import { platformBrowserDynamic } from 'm';`,
       `export type P = ReturnType<typeof platformBrowserDynamic>;`,
@@ -290,13 +293,13 @@ describe('jitBootstrapTransformer', () => {
       '',
     ].join('\n');
 
-    const output = transformSource(source);
+    const output = await transformSource(source);
     expect(output).not.toContain(`from 'm'`);
     expect(output).toContain(`__NgCli_bootstrap_1.platformBrowser().bootstrapModule(AppModule);`);
     expect(parseSync(defaultFilename, output).errors).toEqual([]);
   });
 
-  it('does not replace shadowed bindings and does not count them as references to the import', () => {
+  it('does not replace shadowed bindings and does not count them as references to the import', async () => {
     const source = [
       `import { platformBrowserDynamic } from 'm';`,
       `function withParam(platformBrowserDynamic: () => void) { return platformBrowserDynamic(); }`,
@@ -310,7 +313,7 @@ describe('jitBootstrapTransformer', () => {
       '',
     ].join('\n');
 
-    const output = transformSource(source);
+    const output = await transformSource(source);
     expect(output).not.toContain(`from 'm'`);
     expect(output).toContain(`return platformBrowserDynamic();`);
     expect(output).toContain(`return platformBrowserDynamic;`);
@@ -318,7 +321,7 @@ describe('jitBootstrapTransformer', () => {
     expect(parseSync(defaultFilename, output).errors).toEqual([]);
   });
 
-  it('treats a parameter list or catch binding as shadowing its own default initializers', () => {
+  it('treats a parameter list or catch binding as shadowing its own default initializers', async () => {
     const source = [
       `import { platformBrowserDynamic } from 'm';`,
       `function withLaterParam(a = () => platformBrowserDynamic(), platformBrowserDynamic?: () => void) { return a; }`,
@@ -328,7 +331,7 @@ describe('jitBootstrapTransformer', () => {
       '',
     ].join('\n');
 
-    const output = transformSource(source);
+    const output = await transformSource(source);
     expect(output).not.toContain(`from 'm'`);
     expect(output).toContain(`a = () => platformBrowserDynamic()`);
     expect(output).toContain(`b = () => platformBrowserDynamic()`);
@@ -337,13 +340,13 @@ describe('jitBootstrapTransformer', () => {
     expect(parseSync(defaultFilename, output).errors).toEqual([]);
   });
 
-  it('resolves parameter decorators in the scope enclosing the function', () => {
+  it('resolves parameter decorators in the scope enclosing the function', async () => {
     const referenceCases = [
       `class Service { run(@Token(platformBrowserDynamic) value: unknown) {} }`,
       `class Service { constructor(@Token(platformBrowserDynamic) private value: unknown) {} }`,
     ];
     for (const declaration of referenceCases) {
-      const output = transformSource(
+      const output = await transformSource(
         [
           `import { platformBrowserDynamic } from 'm';`,
           declaration,
@@ -362,7 +365,7 @@ describe('jitBootstrapTransformer', () => {
     }
 
     // The decorator is not shadowed by the parameter it decorates.
-    const shadowed = transformSource(
+    const shadowed = await transformSource(
       [
         `import { platformBrowserDynamic } from 'm';`,
         `class Service { run(@Token(platformBrowserDynamic()) platformBrowserDynamic: () => void) { platformBrowserDynamic(); } }`,
@@ -375,28 +378,28 @@ describe('jitBootstrapTransformer', () => {
     expect(parseSync(defaultFilename, shadowed).errors).toEqual([]);
   });
 
-  it('leaves file unchanged when platformBrowserDynamic is declared at top level or never called', () => {
+  it('leaves file unchanged when platformBrowserDynamic is declared at top level or never called', async () => {
     const topLevel = `function platformBrowserDynamic() {}\nplatformBrowserDynamic();\n`;
-    expect(transformSource(topLevel)).toBe(topLevel);
+    expect(await transformSource(topLevel)).toBe(topLevel);
 
     const uncalled = `import { platformBrowserDynamic } from 'm';\nexport const fn = platformBrowserDynamic;\n`;
-    expect(transformSource(uncalled)).toBe(uncalled);
+    expect(await transformSource(uncalled)).toBe(uncalled);
   });
 
-  it('avoids collisions with existing __NgCli_bootstrap_N identifiers', () => {
+  it('avoids collisions with existing __NgCli_bootstrap_N identifiers', async () => {
     const source = [
       `import { platformBrowserDynamic } from 'm';`,
       `const __NgCli_bootstrap_1 = 42;`,
       `platformBrowserDynamic();`,
     ].join('\n');
 
-    const output = transformSource(source);
+    const output = await transformSource(source);
     expect(output).toContain(`import * as __NgCli_bootstrap_2 from "@angular/platform-browser";`);
     expect(output).toContain(`__NgCli_bootstrap_2.platformBrowser();`);
     expect(parseSync(defaultFilename, output).errors).toEqual([]);
   });
 
-  it('inserts the replacement import after a leading shebang line', () => {
+  it('inserts the replacement import after a leading shebang line', async () => {
     const source = [
       `#!/usr/bin/env node`,
       `import { platformBrowserDynamic } from '@angular/platform-browser-dynamic';`,
@@ -404,19 +407,19 @@ describe('jitBootstrapTransformer', () => {
       '',
     ].join('\n');
 
-    const output = transformSource(source);
+    const output = await transformSource(source);
     expect(output.startsWith('#!/usr/bin/env node\nimport * as __NgCli_bootstrap_1')).toBeTrue();
     expect(output).not.toContain('@angular/platform-browser-dynamic');
     expect(parseSync(defaultFilename, output).errors).toEqual([]);
   });
 
-  it('emits an inline sourcemap with sourcesContent and remaps transpiled JavaScript sourcemaps', () => {
+  it('emits an inline sourcemap with sourcesContent and remaps transpiled JavaScript sourcemaps', async () => {
     const rawSource = [
       `import { platformBrowserDynamic } from '@angular/platform-browser-dynamic';`,
       `platformBrowserDynamic().bootstrapModule(AppModule);`,
       '',
     ].join('\n');
-    const rawOutput = transformSource(rawSource, { sourcemap: true });
+    const rawOutput = await transformSource(rawSource, { sourcemap: true });
     const rawMap = extractInlineSourceMap(rawOutput);
     expect(rawMap.version).toBe(3);
     expect(rawMap.sources).toEqual(['main.ts']);
@@ -439,7 +442,7 @@ describe('jitBootstrapTransformer', () => {
       },
     });
 
-    const mappedOutput = transformSource(transpiled.outputText, {
+    const mappedOutput = await transformSource(transpiled.outputText, {
       isJavaScript: true,
       sourcemap: true,
     });

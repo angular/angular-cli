@@ -30,12 +30,8 @@ import type { CompilerOptionOverrides } from './compiler-options';
  */
 export class ParallelCompilation extends AngularCompilation {
   readonly #worker: WorkerPool;
-  #webWorkerChannel?: MessageChannel;
 
-  constructor(
-    private readonly jit: boolean,
-    private readonly browserOnlyBuild: boolean,
-  ) {
+  constructor(private readonly jit: boolean) {
     super();
 
     // TODO: Convert to import.meta usage during ESM transition
@@ -66,61 +62,24 @@ export class ParallelCompilation extends AngularCompilation {
       },
     );
 
-    this.#webWorkerChannel?.port1.close();
-    this.#webWorkerChannel = undefined;
-
-    let webWorkerSignal: Int32Array | undefined;
-    if (buildType !== 'library') {
-      // The web worker processing is a synchronous operation and uses shared memory combined with
-      // the Atomics API to block execution here until a response is received.
-      const webWorkerChannel = new MessageChannel();
-      this.#webWorkerChannel = webWorkerChannel;
-      const signal = new Int32Array(new SharedArrayBuffer(4));
-      webWorkerSignal = signal;
-      webWorkerChannel.port1.on('message', ({ workerFile, containingFile }) => {
-        try {
-          const workerCodeFile = hostOptions.processWebWorker(workerFile, containingFile);
-          webWorkerChannel.port1.postMessage({ workerCodeFile });
-        } catch (error) {
-          webWorkerChannel.port1.postMessage({ error });
-        } finally {
-          Atomics.store(signal, 0, 1);
-          Atomics.notify(signal, 0);
-        }
-      });
-    }
-
-    let success = false;
     try {
       // Execute the initialize function in the worker thread
-      const result = await this.#worker.run(
+      return await this.#worker.run(
         {
           fileReplacements: hostOptions.fileReplacements,
           tsconfig,
           jit: this.jit,
-          browserOnlyBuild: this.browserOnlyBuild,
           compilerOptionOverrides,
           buildType,
           stylesheetPort: stylesheetChannel.port2,
-          webWorkerPort: this.#webWorkerChannel?.port2,
-          webWorkerSignal,
         },
         {
           name: 'initialize',
-          transferList: this.#webWorkerChannel
-            ? [stylesheetChannel.port2, this.#webWorkerChannel.port2]
-            : [stylesheetChannel.port2],
+          transferList: [stylesheetChannel.port2],
         },
       );
-      success = true;
-
-      return result;
     } finally {
       stylesheetChannel.port1.close();
-      if (!success) {
-        this.#webWorkerChannel?.port1.close();
-        this.#webWorkerChannel = undefined;
-      }
     }
   }
 
@@ -135,13 +94,8 @@ export class ParallelCompilation extends AngularCompilation {
     return result;
   }
 
-  override async emitAffectedFiles(): Promise<Iterable<EmitFileResult>> {
-    try {
-      return await this.#worker.run(undefined, { name: 'emit' });
-    } finally {
-      this.#webWorkerChannel?.port1.close();
-      this.#webWorkerChannel = undefined;
-    }
+  override emitAffectedFiles(): Promise<Iterable<EmitFileResult>> {
+    return this.#worker.run(undefined, { name: 'emit' });
   }
 
   override update(files: Set<string>): Promise<void> {
@@ -149,9 +103,6 @@ export class ParallelCompilation extends AngularCompilation {
   }
 
   override close() {
-    this.#webWorkerChannel?.port1.close();
-    this.#webWorkerChannel = undefined;
-
     return this.#worker.destroy();
   }
 }
