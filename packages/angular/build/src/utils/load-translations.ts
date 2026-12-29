@@ -19,7 +19,7 @@ export type TranslationLoader = (path: string) => {
 };
 
 export async function createTranslationLoader(): Promise<TranslationLoader> {
-  const { parsers, diagnostics } = await importParsers();
+  const parsers = await importParsers();
 
   return (path: string) => {
     const content = fs.readFileSync(path, 'utf8');
@@ -29,7 +29,8 @@ export async function createTranslationLoader(): Promise<TranslationLoader> {
       if (analysis.canParse) {
         // Types don't overlap here so we need to use any.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const { locale, translations } = parser.parse(path, content, analysis.hint as any);
+        const bundle = parser.parse(path, content, analysis.hint as any);
+        const { locale, translations, diagnostics } = bundle;
         const integrity = 'sha256-' + createHash('sha256').update(content).digest('base64');
 
         return { format, locale, translations, diagnostics, integrity };
@@ -55,7 +56,6 @@ async function importParsers() {
     // Once TypeScript provides support for keeping the dynamic import this workaround can be
     // changed to a direct dynamic import.
     const {
-      Diagnostics,
       ArbTranslationParser,
       SimpleJsonTranslationParser,
       Xliff1TranslationParser,
@@ -63,8 +63,7 @@ async function importParsers() {
       XtbTranslationParser,
     } = await import('@angular/localize/tools');
 
-    const diagnostics = new Diagnostics();
-    const parsers = {
+    return {
       arb: new ArbTranslationParser(),
       json: new SimpleJsonTranslationParser(),
       xlf: new Xliff1TranslationParser(),
@@ -72,8 +71,6 @@ async function importParsers() {
       // The name ('xmb') needs to match the AOT compiler option
       xmb: new XtbTranslationParser(),
     };
-
-    return { parsers, diagnostics };
   } catch {
     throw new Error(
       `Unable to load translation file parsers. Please ensure '@angular/localize' is installed.`,
