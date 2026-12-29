@@ -570,9 +570,9 @@ function appendPreloadHintsToHtml(
     ...preload.map((val) => {
       const integrity = browserChunkIntegrity?.[val];
 
-      return integrity === undefined
-        ? `<link rel="modulepreload" href="${val}">`
-        : `<link rel="modulepreload" href="${val}" integrity="${integrity}">`;
+      return typeof integrity === 'string'
+        ? `<link rel="modulepreload" href="${val}" integrity="${integrity}">`
+        : `<link rel="modulepreload" href="${val}">`;
     }),
     html.slice(bodyCloseIdx),
   ].join('\n');

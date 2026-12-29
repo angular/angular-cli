@@ -908,6 +908,7 @@ describe('AngularServerApp', () => {
       function setupLazyRouteManifest(
         browserChunkIntegrity?: Record<string, string>,
         renderMode: RenderMode = RenderMode.Server,
+        preload: string[] = ['chunk-lazy.js', 'chunk-shared.js'],
       ): void {
         setAngularAppTestingManifest(
           [
@@ -925,7 +926,7 @@ describe('AngularServerApp', () => {
           undefined,
           undefined,
           undefined,
-          { 'lazy-entry': ['chunk-lazy.js', 'chunk-shared.js'] },
+          { 'lazy-entry': preload },
           browserChunkIntegrity,
         );
       }
@@ -971,6 +972,19 @@ describe('AngularServerApp', () => {
         );
         expect(html).toContain('<link rel="modulepreload" href="chunk-shared.js">');
         expect(html).not.toContain('href="chunk-shared.js" integrity=');
+      });
+
+      it('should not treat Object.prototype members as integrity values', async () => {
+        setupLazyRouteManifest({}, RenderMode.Server, ['toString', 'valueOf']);
+
+        const customApp = new AngularServerApp();
+        const response = await customApp.handle(new Request('http://localhost/lazy'));
+        const html = await response?.text();
+
+        expect(html).toContain('<link rel="modulepreload" href="toString">');
+        expect(html).toContain('<link rel="modulepreload" href="valueOf">');
+        expect(html).not.toContain('href="toString" integrity=');
+        expect(html).not.toContain('href="valueOf" integrity=');
       });
 
       it('should emit preload links unchanged when browserChunkIntegrity is absent', async () => {
