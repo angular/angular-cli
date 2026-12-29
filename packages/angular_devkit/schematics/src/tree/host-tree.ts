@@ -341,11 +341,13 @@ export class HostTree implements Tree {
 
   get(path: string): FileEntry | null {
     const p = this._normalizePath(path);
-    if (this._recordSync.isDirectory(p)) {
-      throw new PathIsDirectoryException(p);
-    }
+    // Check for existence first: `isDirectory` on a missing path makes the Node.js hosts throw and
+    // catch an error, which is costly when many paths are probed, such as by module resolution.
     if (!this._recordSync.exists(p)) {
       return null;
+    }
+    if (this._recordSync.isDirectory(p)) {
+      throw new PathIsDirectoryException(p);
     }
 
     return new LazyFileEntry(p, () => Buffer.from(this._recordSync.read(p)));
