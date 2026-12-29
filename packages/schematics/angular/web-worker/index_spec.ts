@@ -125,6 +125,28 @@ describe('Web Worker Schematic', () => {
     );
   });
 
+  it('should add snippet to a dasherized sibling file when the name is in camel case', async () => {
+    appTree.create('/projects/bar/src/app/data-processor.ts', 'export class DataProcessor {}\n');
+    const options = { ...defaultOptions, name: 'dataProcessor' };
+    const tree = await schematicRunner.runSchematic('web-worker', options, appTree);
+
+    expect(tree.exists('/projects/bar/src/app/data-processor.worker.ts')).toBeTrue();
+    expect(tree.readContent('/projects/bar/src/app/data-processor.ts')).toContain(
+      `new Worker(new URL('./data-processor.worker`,
+    );
+  });
+
+  it('should reference the generated worker file when the sibling file is in camel case', async () => {
+    appTree.create('/projects/bar/src/app/dataProcessor.ts', 'export class DataProcessor {}\n');
+    const options = { ...defaultOptions, name: 'dataProcessor' };
+    const tree = await schematicRunner.runSchematic('web-worker', options, appTree);
+
+    expect(tree.exists('/projects/bar/src/app/data-processor.worker.ts')).toBeTrue();
+    expect(tree.readContent('/projects/bar/src/app/dataProcessor.ts')).toContain(
+      `new Worker(new URL('./data-processor.worker`,
+    );
+  });
+
   it('should not add snippet to a declaration file', async () => {
     appTree.create('/projects/bar/src/app/app.d.ts', 'declare const foo: string;\n');
     const tree = await schematicRunner.runSchematic('web-worker', defaultOptions, appTree);
