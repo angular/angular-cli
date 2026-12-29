@@ -174,6 +174,34 @@ describe('Serve Tools', () => {
     expect(stopResult.structuredContent.logs).toEqual(['Fatal error.']);
   });
 
+  it('should record a spawn failure instead of crashing and allow a retry', async () => {
+    addProjectToWorkspace(mockContext.workspace.projects, 'broken-app');
+    await startDevserver({ project: 'broken-app' }, mockContext);
+
+    // The CLI cannot be spawned at all, which is what happens on Windows in a
+    // workspace without a local CLI, where `ng` is `ng.cmd`.
+    const spawnError = new Error('spawn ng ENOENT') as NodeJS.ErrnoException;
+    spawnError.code = 'ENOENT';
+    mockProcess.emit('error', spawnError);
+
+    // The failure is reported as a failed build rather than crashing the server.
+    const waitResult = await waitForDevserverBuild(
+      { project: 'broken-app', timeout: 10 },
+      mockContext,
+    );
+    expect(waitResult.structuredContent.status).toBe('failure');
+    expect(waitResult.structuredContent.logs).toEqual([
+      'Process failed with error: spawn ng ENOENT',
+    ]);
+
+    // The process was cleared, so a second start is not rejected as already running.
+    const retryProcess = new MockChildProcess();
+    mockHost.startNgProcess.and.returnValue(retryProcess as unknown as ChildProcess);
+    const retryResult = await startDevserver({ project: 'broken-app' }, mockContext);
+    expect(retryResult.structuredContent.message).toContain('started and watching');
+    expect(mockHost.startNgProcess).toHaveBeenCalledTimes(2);
+  });
+
   it('wait should timeout if build takes too long', async () => {
     addProjectToWorkspace(mockContext.workspace.projects, 'timeout-app');
     await startDevserver({ project: 'timeout-app' }, mockContext);

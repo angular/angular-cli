@@ -44,6 +44,11 @@ export interface Devserver {
   stop(): void;
 
   /**
+   * Whether the dev server process is currently running.
+   */
+  isRunning(): boolean;
+
+  /**
    * Gets all the server logs so far (stdout + stderr).
    */
   getServerLogs(): string[];
@@ -118,15 +123,35 @@ export class LocalDevserver implements Devserver {
 
     args.push(`--port=${this.port}`);
 
-    this.devserverProcess = this.host.startNgProcess(args, {
+    const devserverProcess = this.host.startNgProcess(args, {
       stdio: 'pipe',
       cwd: this.workspacePath,
     });
-    processStreamLines(this.devserverProcess.stdout, (line) => this.addLog(line));
-    processStreamLines(this.devserverProcess.stderr, (line) => this.addLog(line));
+    this.devserverProcess = devserverProcess;
+    processStreamLines(devserverProcess.stdout, (line) => this.addLog(line));
+    processStreamLines(devserverProcess.stderr, (line) => this.addLog(line));
 
-    this.devserverProcess.on('close', () => {
-      this.stop();
+    // Without an `error` listener Node rethrows the error and takes the whole MCP
+    // server down. This is what happens when the process cannot be spawned at
+    // all, for example `spawn ng ENOENT` in a workspace without a local CLI.
+    // Record the failure the same way `run_target` does and clear the process so
+    // that the dev server can be started again.
+    devserverProcess.on('error', (error: Error) => {
+      this.addLog(`Process failed with error: ${error.message}`);
+      this.buildInProgress = false;
+      this.latestBuildStatus = 'failure';
+
+      if (this.devserverProcess === devserverProcess) {
+        this.devserverProcess = null;
+      }
+    });
+
+    devserverProcess.on('close', () => {
+      // A late `close` from a process that already failed must not stop the dev
+      // server that was started in its place.
+      if (this.devserverProcess === devserverProcess) {
+        this.stop();
+      }
     });
     this.buildInProgress = true;
   }
@@ -147,6 +172,11 @@ export class LocalDevserver implements Devserver {
   stop() {
     this.devserverProcess?.kill();
     this.devserverProcess = null;
+    this.buildInProgress = false;
+  }
+
+  isRunning(): boolean {
+    return this.devserverProcess !== null;
   }
 
   getServerLogs(): string[] {
