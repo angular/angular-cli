@@ -195,12 +195,7 @@ export type ExtractI18nBuilderOptions = {
 };
 
 // @public (undocumented)
-export type FileReplacement = {
-    replace?: string;
-    replaceWith?: string;
-    src?: string;
-    with?: string;
-};
+export type FileReplacement = ReplaceWithFileReplacement_2 | ReplaceFileReplacement_2;
 
 // @public
 export type KarmaBuilderOptions = {

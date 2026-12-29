@@ -50,15 +50,19 @@ function normalizeFileReplacement(
   fileReplacement: FileReplacement,
   root: string,
 ): NormalizedFileReplacement {
-  let replacePath: string;
-  let withPath: string;
-  if (fileReplacement.src && fileReplacement.replaceWith) {
-    replacePath = fileReplacement.src;
-    withPath = fileReplacement.replaceWith;
-  } else if (fileReplacement.replace && fileReplacement.with) {
-    replacePath = fileReplacement.replace;
-    withPath = fileReplacement.with;
-  } else {
+  let replacePath: string | undefined;
+  let withPath: string | undefined;
+  if (typeof fileReplacement === 'object' && fileReplacement !== null) {
+    if ('src' in fileReplacement && fileReplacement.src && fileReplacement.replaceWith) {
+      replacePath = fileReplacement.src;
+      withPath = fileReplacement.replaceWith;
+    } else if ('replace' in fileReplacement && fileReplacement.replace && fileReplacement.with) {
+      replacePath = fileReplacement.replace;
+      withPath = fileReplacement.with;
+    }
+  }
+
+  if (!replacePath || !withPath) {
     throw new Error(`Invalid file replacement: ${JSON.stringify(fileReplacement)}`);
   }
 
