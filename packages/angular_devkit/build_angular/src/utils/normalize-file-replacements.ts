@@ -52,10 +52,10 @@ function normalizeFileReplacement(
 ): NormalizedFileReplacement {
   let replacePath: string;
   let withPath: string;
-  if (fileReplacement.src && fileReplacement.replaceWith) {
+  if ('src' in fileReplacement && fileReplacement.src && fileReplacement.replaceWith) {
     replacePath = fileReplacement.src;
     withPath = fileReplacement.replaceWith;
-  } else if (fileReplacement.replace && fileReplacement.with) {
+  } else if ('replace' in fileReplacement && fileReplacement.replace && fileReplacement.with) {
     replacePath = fileReplacement.replace;
     withPath = fileReplacement.with;
   } else {
