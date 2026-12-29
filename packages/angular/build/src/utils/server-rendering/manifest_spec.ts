@@ -82,6 +82,35 @@ describe('generateAngularServerAppManifest', () => {
     expect(manifestContent).not.toContain('nonce:');
   });
 
+  for (const { publicPath, expected } of [
+    { publicPath: undefined, expected: './media/bg.png' },
+    { publicPath: 'static/', expected: 'static/media/bg.png' },
+    { publicPath: '/cdn/', expected: '/cdn/media/bg.png' },
+    { publicPath: 'https://cdn.com/', expected: 'https://cdn.com/media/bg.png' },
+  ]) {
+    it(`should resolve critical CSS URLs against the stylesheet URL when publicPath is ${publicPath}`, async () => {
+      const { manifestContent } = await generateAngularServerAppManifest(
+        new Map(),
+        [
+          createOutputFile(
+            'styles.css',
+            'h1 { background: url(./media/bg.png); }',
+            BuildOutputFileType.Browser,
+          ),
+        ],
+        true,
+        undefined,
+        undefined,
+        '/base/',
+        new Set(),
+        dummyMetafile,
+        publicPath,
+      );
+
+      expect(manifestContent).toContain(`url(${expected})`);
+    });
+  }
+
   it('should not include criticalCssPlans when inlineCriticalCss is false', async () => {
     const additionalHtml = new Map([
       [
