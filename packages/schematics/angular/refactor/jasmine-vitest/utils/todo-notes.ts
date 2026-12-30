@@ -43,6 +43,12 @@ export const TODO_NOTES = {
       `Unsupported matcher ".${context.name}()" found. Please migrate this manually.`,
     url: 'https://vitest.dev/api/expect.html#tothrowerror',
   },
+  'toThrowError-with-message': {
+    message:
+      "Vitest's `.toThrowError()` accepts a single argument, so the expected message passed as the second argument is not checked. " +
+      'Please assert the error message separately.',
+    url: 'https://vitest.dev/api/expect.html#tothrowerror',
+  },
   'toBePending': {
     message:
       'Unsupported matcher ".toBePending()" found. Vitest does not have a direct equivalent. ' +

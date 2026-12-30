@@ -43,6 +43,14 @@ const SUGAR_MATCHER_CHANGES = new Map<string, { newName: string; newArgs?: ts.Ex
   ['toHaveSize', { newName: 'toHaveLength' }],
 ]);
 
+function isExpectCall(node: ts.Node): boolean {
+  return (
+    ts.isCallExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === 'expect'
+  );
+}
+
 export function transformSyntacticSugarMatchers(
   node: ts.Node,
   { sourceFile, reporter }: RefactorContext,
@@ -66,6 +74,24 @@ export function transformSyntacticSugarMatchers(
     const category = 'toThrowMatching';
     reporter.recordTodo(category, sourceFile, node);
     addTodoComment(node, category, { name: matcherName });
+
+    return node;
+  }
+
+  // Jasmine's `toThrowError(ErrorType, message)` checks both the type and the message of the error.
+  // Vitest's `toThrowError` only uses the first argument.
+  if (
+    matcherName === 'toThrowError' &&
+    node.arguments.length === 2 &&
+    isExpectCall(
+      ts.isPropertyAccessExpression(pae.expression) && pae.expression.name.text === 'not'
+        ? pae.expression.expression
+        : pae.expression,
+    )
+  ) {
+    const category = 'toThrowError-with-message';
+    reporter.recordTodo(category, sourceFile, node);
+    addTodoComment(node, category);
 
     return node;
   }
@@ -285,6 +311,15 @@ export function transformExpectAsync(
       node,
       `Transformed \`expectAsync(...).${matcherName}\` to \`expect(...).${mapping.base}.${mapping.matcher}\`.`,
     );
+
+    // Jasmine's `toBeRejectedWithError(ErrorType, message)` checks both the type and the message
+    // of the error. Vitest's `toThrowError` only uses the first argument.
+    if (matcherName === 'toBeRejectedWithError' && matcherCall.arguments.length === 2) {
+      const category = 'toThrowError-with-message';
+      reporter.recordTodo(category, sourceFile, node);
+      addTodoComment(node, category);
+    }
+
     const newExpectCall = createExpectCallExpression([expectCall.arguments[0]]);
     let newMatcherChain: ts.Expression = createPropertyAccess(newExpectCall, mapping.base);
 
