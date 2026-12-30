@@ -92,10 +92,11 @@ Using `NG_DEBUG=1` will enable Google Analytics debug mode, To view the debug ev
 
 ## Disabling Usage Analytics
 
-There are 2 ways of disabling usage analytics:
+There are 3 ways of disabling usage analytics:
 
 1. using `ng analytics disable --global` (or changing the global configuration file yourself). This is the same
    as answering "No" to the prompt.
 1. There is an `NG_CLI_ANALYTICS` environment variable that overrides the global configuration.
    That flag is a string that represents the User ID. If the string `"false"` is used it will
    disable analytics for this run.
+1. Setting the `DO_NOT_TRACK` environment variable to `"1"` or `"true"` disables analytics for this run.

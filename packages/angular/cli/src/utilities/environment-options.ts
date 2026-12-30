@@ -43,8 +43,13 @@ function parseTristate(variable: string | undefined): boolean | undefined {
   return undefined;
 }
 
-/** Disables all analytics reporting when the `NG_CLI_ANALYTICS` environment variable is set to '0' or 'false'. */
-export const analyticsDisabled = parseTristate(process.env['NG_CLI_ANALYTICS']) === false;
+/**
+ * Disables all analytics reporting when `NG_CLI_ANALYTICS` is set to '0' or 'false',
+ * or when `DO_NOT_TRACK` is set to '1' or 'true'.
+ */
+export const analyticsDisabled =
+  parseTristate(process.env['NG_CLI_ANALYTICS']) === false ||
+  parseTristate(process.env['DO_NOT_TRACK']) === true;
 
 /** Identifies when the CLI is running in a Continuous Integration environment. */
 export const isCI = parseTristate(process.env['CI']) === true;
