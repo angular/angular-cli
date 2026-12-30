@@ -31,7 +31,7 @@ export interface RebuildState {
     string,
     { hash: string; type: BuildOutputFileType; path: string }
   >;
-  previousAssetsInfo: ReadonlySet<string>;
+  previousAssetsInfo: ReadonlyMap<string, string>;
   templateUpdates?: Map<string, string>;
 }
 
@@ -184,8 +184,10 @@ export class ExecutionResult {
       previousOutputInfo: new Map(
         this.outputFiles.map(({ path, hash, type }) => [`${type}:${path}`, { hash, type, path }]),
       ),
-      // Tracked by destination since one source can be copied to several outputs (e.g. per locale).
-      previousAssetsInfo: new Set(this.assetFiles.map(({ destination }) => destination)),
+      // One source can have several destinations, and an override can change the source of just one.
+      previousAssetsInfo: new Map(
+        this.assetFiles.map(({ destination, source }) => [destination, source]),
+      ),
       templateUpdates: this.templateUpdates,
     };
   }

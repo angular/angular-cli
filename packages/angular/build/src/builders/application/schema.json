@@ -6,7 +6,7 @@
   "properties": {
     "assets": {
       "type": "array",
-      "description": "Define the assets to be copied to the output directory. These assets are copied as-is without any further processing or hashing.",
+      "description": "Define the assets to be copied to the output directory. These assets are copied as-is without any further processing or hashing. If multiple entries copy a file to the same output path, the last matching entry takes precedence.",
       "default": [],
       "items": {
         "$ref": "#/definitions/assetPattern"

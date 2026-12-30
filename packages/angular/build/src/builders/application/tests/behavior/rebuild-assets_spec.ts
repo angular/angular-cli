@@ -77,6 +77,42 @@ describeBuilder(buildApplication, APPLICATION_BUILDER_INFO, (harness) => {
       ]);
     });
 
+    it('restores the shared asset when an override is deleted', async () => {
+      await harness.writeFile('theme/asset.txt', 'theme');
+
+      harness.useTarget('build', {
+        ...BASE_OPTIONS,
+        assets: [
+          { glob: '**/*', input: 'public' },
+          { glob: '**/*', input: 'public', output: 'static' },
+          { glob: '**/*', input: 'theme' },
+        ],
+        watch: true,
+      });
+
+      await harness.executeWithCases([
+        async ({ result }) => {
+          expect(result?.success).toBeTrue();
+          harness.expectFile('dist/browser/asset.txt').content.toBe('theme');
+          harness.expectFile('dist/browser/static/asset.txt').content.toBe('foo');
+
+          await harness.writeFile('public/asset.txt', 'updated');
+        },
+        async ({ result }) => {
+          expect(result?.success).toBeTrue();
+          harness.expectFile('dist/browser/asset.txt').content.toBe('theme');
+          harness.expectFile('dist/browser/static/asset.txt').content.toBe('updated');
+
+          await harness.removeFile('theme/asset.txt');
+        },
+        ({ result }) => {
+          expect(result?.success).toBeTrue();
+          harness.expectFile('dist/browser/asset.txt').content.toBe('updated');
+          harness.expectFile('dist/browser/static/asset.txt').content.toBe('updated');
+        },
+      ]);
+    });
+
     it('remove deleted asset from output', async () => {
       await Promise.all([
         harness.writeFile('public/asset-two.txt', 'bar'),
