@@ -77,6 +77,16 @@ describe('transformExpectAsync', () => {
       expected: `await expect(myPromise).rejects.toThrowError(TypeError, 'Failed');`,
     },
     {
+      description: 'should transform expectAsync(...).withContext(message)',
+      input: `await expectAsync(myPromise).withContext('It should resolve').toBeResolvedTo(42);`,
+      expected: `await expect(myPromise, 'It should resolve').resolves.toEqual(42);`,
+    },
+    {
+      description: 'should transform expectAsync(...).withContext() with no arguments',
+      input: `await expectAsync(myPromise).withContext().toBeRejected();`,
+      expected: `await expect(myPromise).rejects.toThrow();`,
+    },
+    {
       description: 'should add a TODO for an unknown expectAsync matcher',
       input: `await expectAsync(myPromise).toBeSomethingElse();`,
       expected: `
