@@ -11,6 +11,26 @@ import { FilterHostTree, HostTree } from './host-tree';
 import { MergeStrategy } from './interface';
 
 describe('HostTree', () => {
+  it('can delete a directory after copying the files created in it', () => {
+    const tree = new HostTree();
+    tree.create('/src/file1', 'abc');
+    tree.create('/src/sub/file2', '123');
+
+    tree.getDir('/src').visit((path, entry) => {
+      if (entry) {
+        tree.create(path.replace('/src', '/dst'), entry.content);
+      }
+    });
+    tree.delete('/src');
+
+    expect(tree.exists('/src/file1')).toBe(false);
+    expect(tree.exists('/src/sub/file2')).toBe(false);
+    expect(tree.actions.map(({ kind, path }) => ({ kind, path }))).toEqual([
+      { kind: 'c', path: normalize('/dst/file1') },
+      { kind: 'c', path: normalize('/dst/sub/file2') },
+    ]);
+  });
+
   describe('readText', () => {
     it('returns text when reading a file that exists', () => {
       const tree = new HostTree();
