@@ -56,6 +56,8 @@ describe('CommonEngine', () => {
       '/public\\..\\admin',
       'http://localhost/admin//..',
       '/admin//..',
+      'http://localhost/admin%2f..%2fpublic',
+      '/admin%2f..%2fpublic',
       'http://localhost/public/.\t./admin',
       'http://localhost/admin#x/../public',
       '/admin#x/../public',

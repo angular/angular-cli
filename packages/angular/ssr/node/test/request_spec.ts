@@ -310,6 +310,11 @@ describe('createRequestUrl', () => {
       },
       {
         headers: { host: 'good.test' },
+        url: '/admin%2f..%2fpublic',
+        error: 'Invalid request URL path.',
+      },
+      {
+        headers: { host: 'good.test' },
         url: '/admin#x/../public',
         error: 'Invalid request URL path.',
       },

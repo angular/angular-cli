@@ -104,12 +104,13 @@ export function validateUrl(
 /**
  * Matches a request path or URL that has no backslash, ASCII control character or dot segment
  * (`.` or `..`, also spelled with `%2e`) before its query string, no `#`, and no leading or
- * trailing space outside its query string. A segment cannot contain a `/`, so the match takes
- * linear time.
+ * trailing space outside its query string. An encoded slash (`%2f`) or backslash (`%5c`) separates
+ * segments like the character itself, and a `;` ends a segment, as it starts a matrix parameter. The
+ * lookahead runs once and tries every position once, so the match takes linear time.
  */
 const VALID_URL_PATH_REGEX =
-  // eslint-disable-next-line no-control-regex, max-len
-  /^(?! )(?!(?:\.|%2e){1,2}(?:[/?]|$))[^?#/\\\x00-\x1f\x7f]*(?:\/(?!(?:\.|%2e){1,2}(?:[/?]|$))[^?#/\\\x00-\x1f\x7f]*)*(?:\?[^#]*$|(?<! )$)/i;
+  // eslint-disable-next-line no-control-regex
+  /^(?! )(?![^?#]*(?:^|\/|%2f|%5c)(?:\.|%2e){1,2}(?:[/?;]|%2f|%5c|$))[^?#\\\x00-\x1f\x7f]*(?:\?[^#]*$|(?<! )$)/i;
 
 /**
  * Checks whether a request path or URL contains a backslash, an ASCII control character or a dot
@@ -120,6 +121,9 @@ const VALID_URL_PATH_REGEX =
  * `/public\..\admin` and `/admin#/../public` become `/admin`, and `/admin//..` becomes `/admin/`,
  * while a reverse proxy or a middleware may match another path. Browsers never send any of them,
  * and a request target has no fragment (RFC 9112 §3.2).
+ *
+ * An encoded slash or backslash separates segments too, and a `;` ends one. The URL parser and
+ * browsers keep such paths as they are.
  *
  * @param url - The request path or URL to check.
  * @returns `true` if a backslash, a control character or a dot segment appears before the first

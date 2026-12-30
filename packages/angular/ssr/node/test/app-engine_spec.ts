@@ -33,7 +33,13 @@ describe('AngularNodeAppEngine', () => {
   it('should return 400 for an invalid request path', async () => {
     const consoleErrorSpy = spyOn(console, 'error');
 
-    for (const url of ['/public\\..\\admin', '/admin//..', '/%2e%2e/admin', '/admin#x/../public']) {
+    for (const url of [
+      '/public\\..\\admin',
+      '/admin//..',
+      '/%2e%2e/admin',
+      '/admin%2f..%2fpublic',
+      '/admin#x/../public',
+    ]) {
       const response = await appEngine.handle({
         headers: { host: 'example.com' },
         socket: new Socket(),
