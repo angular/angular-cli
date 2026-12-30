@@ -32,6 +32,7 @@ import {
   transformExpectNothing,
   transformSyntacticSugarMatchers,
   transformToBeNullish,
+  transformToContain,
   transformToHaveBeenCalledBefore,
   transformToHaveClass,
   transformWithContext,
@@ -129,6 +130,7 @@ const callExpressionTransformers = [
   // This is the bulk of the `expect(...)` and `spyOn(...)` conversions.
   transformSyntacticSugarMatchers,
   transformComplexMatchers,
+  transformToContain,
   transformSpies,
   transformCreateSpy,
   transformCreateSpyObj,
