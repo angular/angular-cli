@@ -972,8 +972,11 @@ describe('PackageManager', () => {
         if (args.includes('--version')) {
           return Promise.resolve({ stdout: '10.8.0', stderr: '' });
         }
-        if (args.includes('before')) {
-          return Promise.resolve({ stdout: testDate, stderr: '' });
+        if (args.includes('list')) {
+          return Promise.resolve({
+            stdout: `; "project" config from /tmp/.npmrc\nbefore = "${testDate}"`,
+            stderr: '',
+          });
         }
 
         return Promise.reject(new Error('Unknown command'));
@@ -985,7 +988,31 @@ describe('PackageManager', () => {
       expect(age).toBeLessThanOrEqual(10 * 24 * 60 * 60 * 1000 + 2000);
       expect(runCommandSpy).toHaveBeenCalledWith(
         'npm',
-        ['config', 'get', 'before'],
+        ['config', 'list', '--json=false'],
+        jasmine.anything(),
+      );
+    });
+
+    it('should query npm min-release-age in days', async () => {
+      const pm = new PackageManager(host, '/tmp', SUPPORTED_PACKAGE_MANAGERS['npm']);
+      runCommandSpy.and.callFake((binary: string, args: readonly string[]) => {
+        if (args.includes('--version')) {
+          return Promise.resolve({ stdout: '11.16.0', stderr: '' });
+        }
+        if (args.includes('list')) {
+          return Promise.resolve({
+            stdout: '; "project" config from /tmp/.npmrc\nmin-release-age = 7',
+            stderr: '',
+          });
+        }
+
+        return Promise.reject(new Error('Unknown command'));
+      });
+
+      expect(await pm.getMinimumReleaseAge()).toBe(7 * 86400000);
+      expect(runCommandSpy).toHaveBeenCalledWith(
+        'npm',
+        ['config', 'list', '--json=false'],
         jasmine.anything(),
       );
     });

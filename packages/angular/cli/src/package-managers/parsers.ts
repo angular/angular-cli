@@ -1123,3 +1123,59 @@ export function parseNpmBeforeDate(output: string): number {
 
   return age > 0 ? age : 0;
 }
+
+/**
+ * Parses npm's configuration listing, preserving the precedence of configuration sources.
+ * Within each source, an explicit before date takes precedence over min-release-age.
+ * npm lists sources in ascending priority and comments out values overridden by later sources.
+ * @param output The output of npm config list.
+ * @returns The effective minimum release age in milliseconds.
+ */
+export function parseNpmReleaseAge(output: string): number {
+  let age = 0;
+  let before: string | null | undefined;
+  let days: number | null | undefined;
+
+  function applySource(): void {
+    if (before !== undefined) {
+      age = before === null ? 0 : parseNpmBeforeDate(before);
+    } else if (days !== undefined && days !== null) {
+      age = Math.max(0, days * 86400000);
+    }
+
+    before = undefined;
+    days = undefined;
+  }
+
+  for (const line of output.split(/\r?\n/)) {
+    if (/^; "(?:default|builtin|global|user|project|env|cli)" config from /.test(line)) {
+      applySource();
+      continue;
+    }
+
+    // Retain overridden values so that precedence between the two distinct keys is
+    // determined within each original source, rather than across the flattened listing.
+    const match = /^(?:; )?(before|min-release-age) = (.+?)(?: ; overridden by \w+)?$/.exec(line);
+    if (!match) {
+      continue;
+    }
+
+    try {
+      const value: unknown = JSON.parse(match[2]);
+      if (match[1] === 'before' && (typeof value === 'string' || value === null)) {
+        before = value;
+      } else if (
+        match[1] === 'min-release-age' &&
+        (value === null || (typeof value === 'number' && Number.isFinite(value * 86400000)))
+      ) {
+        days = value;
+      }
+    } catch {
+      // Ignore invalid or unsupported configuration values.
+    }
+  }
+
+  applySource();
+
+  return age;
+}
