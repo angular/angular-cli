@@ -387,11 +387,6 @@ describe('transformSpyCallInspection', () => {
       expected: `const context = vi.mocked(mySpy).mock.contexts[1337];`,
     },
     {
-      description: 'should transform spy.calls.first()',
-      input: `const firstCall = mySpy.calls.first();`,
-      expected: `const firstCall = vi.mocked(mySpy).mock.calls[0];`,
-    },
-    {
       description: 'should transform spy.calls.first().args',
       input: `const firstArgs = mySpy.calls.first().args;`,
       expected: `const firstArgs = vi.mocked(mySpy).mock.calls[0];`,
@@ -485,6 +480,12 @@ describe('transformSpyCallInspection', () => {
         const indexedResult = vi.mocked(mySpy).mock.results[1]?.value;
         const recentResult = vi.mocked(mySpy).mock.results.at(-1)?.value;
       `,
+    },
+    {
+      description: 'should add a TODO for spy.calls.first() without .args',
+      input: `const firstCall = mySpy.calls.first();`,
+      expected: `// TODO: vitest-migration: Direct usage of first() is not supported. Please refactor to access .args, .returnValue, or .object directly or use vi.mocked(spy).mock.calls[0]. See: https://vitest.dev/api/mocked.html#mock-calls
+const firstCall = mySpy.calls.first();`,
     },
     {
       description: 'should add a TODO for spy.calls.mostRecent() without .args',
