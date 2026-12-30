@@ -22,7 +22,6 @@ const BUILD_END_MESSAGES = [
   BUILD_SUCCEEDED_MESSAGE,
   BUILD_FAILED_MESSAGE,
   WAITING_FOR_CHANGES_MESSAGE,
-  CHANGES_DETECTED_SUCCESS_MESSAGE,
 ];
 
 export type BuildStatus = 'success' | 'failure' | 'unknown';
@@ -139,8 +138,17 @@ export class LocalDevserver implements Devserver {
       this.latestBuildLogStartIndex = this.serverLogs.length - 1;
     } else if (BUILD_END_MESSAGES.some((message) => log.startsWith(message))) {
       this.buildInProgress = false;
-      // We consider everything except a specific failure message to be a success.
-      this.latestBuildStatus = log.startsWith(BUILD_FAILED_MESSAGE) ? 'failure' : 'success';
+      if (log.startsWith(BUILD_FAILED_MESSAGE)) {
+        this.latestBuildStatus = 'failure';
+      } else if (log.startsWith(BUILD_SUCCEEDED_MESSAGE)) {
+        this.latestBuildStatus = 'success';
+      }
+    } else if (
+      this.latestBuildStatus === 'unknown' &&
+      log.startsWith(CHANGES_DETECTED_SUCCESS_MESSAGE)
+    ) {
+      // With `NG_BUILD_LOGS_JSON`, no complete or failed line follows, so the rebuild ends here.
+      this.buildInProgress = false;
     }
   }
 

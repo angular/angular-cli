@@ -115,6 +115,120 @@ describe('Serve Tools', () => {
     ]);
   });
 
+  it('should report a failed initial build', async () => {
+    await startDevserver({}, mockContext);
+
+    mockProcess.stdout.emit('data', 'Application bundle generation failed. [0.5 seconds]\n\n');
+    mockProcess.stderr.emit('data', '✘ [ERROR] TS2322\n');
+    mockProcess.stdout.emit('data', 'Watch mode enabled. Watching ');
+    mockProcess.stdout.emit('data', 'for file changes...\n');
+
+    const waitResult = await waitForDevserverBuild({ timeout: 10 }, mockContext);
+    expect(waitResult.structuredContent).toEqual({
+      status: 'failure',
+      logs: [
+        'Application bundle generation failed. [0.5 seconds]',
+        '✘ [ERROR] TS2322',
+        'Watch mode enabled. Watching for file changes...',
+      ],
+    });
+  });
+
+  it('should report a successful rebuild after a failed initial build', async () => {
+    await startDevserver({}, mockContext);
+
+    mockProcess.stdout.emit(
+      'data',
+      'Application bundle generation failed. [0.5 seconds]\n' +
+        'Watch mode enabled. Watching for file changes...\n',
+    );
+    const initialResult = await waitForDevserverBuild({ timeout: 10 }, mockContext);
+    expect(initialResult.structuredContent.status).toBe('failure');
+
+    mockProcess.stdout.emit(
+      'data',
+      '❯ Changes detected. Rebuilding...\n' +
+        '✔ Changes detected. Rebuilding...\n' +
+        'Application bundle generation complete. [0.1 seconds]\n',
+    );
+    const rebuildResult = await waitForDevserverBuild({ timeout: 10 }, mockContext);
+    expect(rebuildResult.structuredContent.status).toBe('success');
+  });
+
+  it('should report a failed rebuild after a successful initial build', async () => {
+    await startDevserver({}, mockContext);
+
+    mockProcess.stdout.emit(
+      'data',
+      'Application bundle generation complete. [0.5 seconds]\n' +
+        'Watch mode enabled. Watching for file changes...\n',
+    );
+    const initialResult = await waitForDevserverBuild({ timeout: 10 }, mockContext);
+    expect(initialResult.structuredContent.status).toBe('success');
+
+    mockProcess.stdout.emit(
+      'data',
+      '❯ Changes detected. Rebuilding...\n' +
+        '✔ Changes detected. Rebuilding...\n' +
+        'Application bundle generation failed. [0.1 seconds]\n',
+    );
+    const rebuildResult = await waitForDevserverBuild({ timeout: 10 }, mockContext);
+    expect(rebuildResult.structuredContent.status).toBe('failure');
+  });
+
+  it('should keep waiting between the rebuild line and the failed line', async () => {
+    jasmine.clock().install();
+    try {
+      await startDevserver({}, mockContext);
+      mockProcess.stdout.emit(
+        'data',
+        'Application bundle generation complete. [0.5 seconds]\n' +
+          'Watch mode enabled. Watching for file changes...\n',
+      );
+
+      mockProcess.stdout.emit('data', '❯ Changes detected. Rebuilding...\n');
+      mockProcess.stdout.emit('data', '✔ Changes detected. Rebuilding...\n');
+
+      const waitPromise = waitForDevserverBuild({ timeout: 5 * WATCH_DELAY }, mockContext);
+      await new Promise((resolve) => setImmediate(resolve));
+      jasmine.clock().tick(WATCH_DELAY + 1);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      mockProcess.stdout.emit('data', 'Application bundle generation failed. [0.1 seconds]\n');
+      jasmine.clock().tick(WATCH_DELAY + 1);
+
+      const waitResult = await waitPromise;
+      expect(waitResult.structuredContent).toEqual({
+        status: 'failure',
+        logs: [
+          '❯ Changes detected. Rebuilding...',
+          '✔ Changes detected. Rebuilding...',
+          'Application bundle generation failed. [0.1 seconds]',
+        ],
+      });
+    } finally {
+      jasmine.clock().uninstall();
+    }
+  });
+
+  it('should finish waiting for a rebuild that prints JSON logs', async () => {
+    await startDevserver({}, mockContext);
+
+    mockProcess.stdout.emit(
+      'data',
+      '{\n  "errors": []\n}\nWatch mode enabled. Watching for file changes...\n',
+    );
+    mockProcess.stdout.emit(
+      'data',
+      '❯ Changes detected. Rebuilding...\n' +
+        '✔ Changes detected. Rebuilding...\n' +
+        '{\n  "errors": []\n}\n',
+    );
+
+    const waitResult = await waitForDevserverBuild({ timeout: 10 }, mockContext);
+    expect(waitResult.structuredContent.status).toBe('unknown');
+  });
+
   it('should handle multiple dev servers', async () => {
     // Add extra projects
     const projects = mockContext.workspace.projects;
