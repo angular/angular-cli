@@ -43,30 +43,47 @@ export function generateDebugId(name: string | Uint8Array): string {
 /** Pattern matching an existing `//# debugId=<uuid>` comment at the end of the file. */
 const DEBUG_ID_COMMENT = /(\n\/\/# debugId=[^\r\n]*)(\n\/\/# sourceMappingURL=[^\r\n]*)?(\s*)$/;
 
-/** Pattern matching the `//# sourceMappingURL=` comment, used to position the debug-id line. */
-const SOURCE_MAPPING_URL_COMMENT = /\n\/\/# sourceMappingURL=[^\r\n]*\s*$/;
-
 /**
- * Inserts (or replaces) a `//# debugId=<id>` comment in the given JavaScript text.
+ * Inserts (or replaces) a `//# debugId=<id>` comment in the given JavaScript code.
  *
  * Per ECMA-426, the comment must appear within the last 5 lines and SHOULD be
  * placed immediately above any `//# sourceMappingURL=` comment so that existing
  * tools that only consult the final line still find the source-map URL.
+ *
+ * The code is handled as bytes since output files can be several megabytes large
+ * and only their last lines are relevant here.
  */
-export function injectDebugIdIntoJs(text: string, id: string): string {
+export function injectDebugIdIntoJs(code: Uint8Array, id: string): Uint8Array {
+  const buffer = toBuffer(code);
   const comment = `//# debugId=${id}`;
 
   // Replace any existing debugId comment to keep the operation idempotent.
-  if (DEBUG_ID_COMMENT.test(text)) {
-    return text.replace(DEBUG_ID_COMMENT, (_, p1, p2, p3) => `\n${comment}${p2 || ''}${p3 || ''}`);
+  if (buffer.includes('\n//# debugId=')) {
+    const text = buffer.toString('utf-8');
+    if (DEBUG_ID_COMMENT.test(text)) {
+      return Buffer.from(
+        text.replace(DEBUG_ID_COMMENT, (_, p1, p2, p3) => `\n${comment}${p2 || ''}${p3 || ''}`),
+      );
+    }
   }
 
-  if (SOURCE_MAPPING_URL_COMMENT.test(text)) {
-    return text.replace(SOURCE_MAPPING_URL_COMMENT, (match) => `\n${comment}${match}`);
+  // Insert above the source map reference if it is the last line of the file.
+  const sourceMappingUrl = buffer.lastIndexOf('\n//# sourceMappingURL=');
+  if (
+    sourceMappingUrl !== -1 &&
+    /^[^\r\n]*\s*$/.test(buffer.toString('utf-8', sourceMappingUrl + 1))
+  ) {
+    return Buffer.concat([
+      buffer.subarray(0, sourceMappingUrl),
+      Buffer.from(`\n${comment}`),
+      buffer.subarray(sourceMappingUrl),
+    ]);
   }
 
   // No source map reference; append at the very end on its own line.
-  return text.endsWith('\n') ? `${text}${comment}\n` : `${text}\n${comment}\n`;
+  const separator = buffer[buffer.length - 1] === 0x0a ? '' : '\n';
+
+  return Buffer.concat([buffer, Buffer.from(`${separator}${comment}\n`)]);
 }
 
 /**
@@ -75,32 +92,82 @@ export function injectDebugIdIntoJs(text: string, id: string): string {
  * Per ECMA-426, source maps embed the same Debug ID under a `debugId` key so
  * that consumers can pair a generated file with its source map without relying
  * on URL/path conventions.
+ *
+ * The field is appended without parsing the source map, which avoids parsing and
+ * serializing the content of every source file a second time.
  */
-export function injectDebugIdIntoSourceMap(json: string, id: string): string {
+export function injectDebugIdIntoSourceMap(map: Uint8Array, id: string): Uint8Array {
+  const buffer = toBuffer(map);
+  const end = buffer.lastIndexOf('}');
+  // A source map that is not a JSON object is malformed; do not corrupt it further.
+  if (end === -1 || buffer.toString('utf-8', end + 1).trim() !== '') {
+    return map;
+  }
+
+  // An unescaped `"debugId"` can only be a property name, so an existing field must be replaced.
+  if (buffer.includes('"debugId"')) {
+    return replaceDebugId(buffer, id) ?? map;
+  }
+
+  let last = end - 1;
+  while (last >= 0 && isJsonWhitespace(buffer[last])) {
+    last--;
+  }
+
+  // Preserve existing pretty-print indentation when the source map is formatted.
+  const indent = buffer.toString('utf-8', 0, 64).match(/^[^{]*{\r?\n([ \t]+)/)?.[1];
+  const separator = buffer[last] === 0x7b /* { */ ? '' : ',';
+  const field = indent
+    ? `${separator}\n${indent}"debugId": "${id}"`
+    : `${separator}"debugId":"${id}"`;
+
+  return Buffer.concat([
+    buffer.subarray(0, last + 1),
+    Buffer.from(field),
+    buffer.subarray(last + 1),
+  ]);
+}
+
+/**
+ * Strips any existing `debugId` field from the source map JSON to restore
+ * the original JSON contents for deterministic/idempotent hashing.
+ */
+export function stripDebugIdFromSourceMap(map: Uint8Array): Uint8Array {
+  const buffer = toBuffer(map);
+  if (!buffer.includes('"debugId"')) {
+    return map;
+  }
+
+  return Buffer.from(
+    buffer
+      .toString('utf-8')
+      .replace(/,\s*"debugId"\s*:\s*"[^"]*"|\s*"debugId"\s*:\s*"[^"]*"\s*,?/g, ''),
+  );
+}
+
+function replaceDebugId(map: Buffer, id: string): Uint8Array | undefined {
+  const json = map.toString('utf-8');
   let parsed: Record<string, unknown>;
   try {
     parsed = JSON.parse(json) as Record<string, unknown>;
   } catch {
-    // Source map is malformed; do not corrupt it further.
-    return json;
+    return undefined;
   }
 
   if (parsed['debugId'] === id) {
-    return json;
+    return undefined;
   }
 
   parsed['debugId'] = id;
-
-  // Preserve existing pretty-print indentation when the source map is formatted.
   const indent = json.match(/^[^{]*{\r?\n([ \t]+)/)?.[1];
 
-  return JSON.stringify(parsed, null, indent);
+  return Buffer.from(JSON.stringify(parsed, null, indent));
 }
 
-/**
- * Strips any existing `debugId` field from the source map JSON string to restore
- * the original JSON contents for deterministic/idempotent hashing.
- */
-export function stripDebugIdFromSourceMap(json: string): string {
-  return json.replace(/,\s*"debugId"\s*:\s*"[^"]*"|\s*"debugId"\s*:\s*"[^"]*"\s*,?/g, '');
+function isJsonWhitespace(byte: number): boolean {
+  return byte === 0x20 || byte === 0x09 || byte === 0x0a || byte === 0x0d;
+}
+
+function toBuffer(data: Uint8Array): Buffer {
+  return Buffer.isBuffer(data) ? data : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
 }
