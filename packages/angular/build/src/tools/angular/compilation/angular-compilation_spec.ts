@@ -450,6 +450,32 @@ describe('AngularCompilation', () => {
       expect(preserveOptions.customConditions).toEqual(['development']);
     });
 
+    it('preserves tsconfig customConditions when no build conditions are provided', () => {
+      const { compilerOptions } = transformCompilerOptions(
+        ts,
+        {
+          target: ts.ScriptTarget.ES2022,
+          moduleResolution: ts.ModuleResolutionKind.Bundler,
+          customConditions: ['my-condition'],
+        },
+        undefined,
+      );
+
+      expect(compilerOptions.customConditions).toEqual(['my-condition']);
+
+      const { compilerOptions: clearedOptions } = transformCompilerOptions(
+        ts,
+        {
+          target: ts.ScriptTarget.ES2022,
+          moduleResolution: ts.ModuleResolutionKind.Bundler,
+          customConditions: ['my-condition'],
+        },
+        { customConditions: [] },
+      );
+
+      expect(clearedOptions.customConditions).toEqual([]);
+    });
+
     it('applies override options correctly', () => {
       const { compilerOptions } = transformCompilerOptions(
         ts,
