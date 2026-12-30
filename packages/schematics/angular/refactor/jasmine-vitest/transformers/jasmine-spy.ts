@@ -914,10 +914,6 @@ export function transformSpyCallInspection(node: ts.Node, refactorCtx: RefactorC
         message = 'Transformed `spy.calls.count()` to `mock.calls.length`.';
         newExpression = createPropertyAccess(callsProperty, 'length');
         break;
-      case 'first':
-        message = 'Transformed `spy.calls.first()` to `mock.calls[0]`.';
-        newExpression = ts.factory.createElementAccessExpression(callsProperty, 0);
-        break;
       case 'all':
       case 'allArgs':
         message = `Transformed \`spy.calls.${callName}()\` to \`mock.calls\`.`;
@@ -934,9 +930,11 @@ export function transformSpyCallInspection(node: ts.Node, refactorCtx: RefactorC
           addTodoComment(node, category);
         }
         break;
+      case 'first':
       case 'mostRecent': {
         // Accesses such as `.args`, `.returnValue`, and `.object` are handled by
-        // `transformCallInfoProperty`; only a bare `mostRecent()` requires manual migration.
+        // `transformCallInfoProperty`; a bare `first()` or `mostRecent()` returns a Jasmine
+        // `CallInfo` object that has no Vitest equivalent and requires manual migration.
         const parent = getUnwrappedParent(node);
         if (
           !parent ||
@@ -944,7 +942,7 @@ export function transformSpyCallInspection(node: ts.Node, refactorCtx: RefactorC
           !ts.isIdentifier(parent.name) ||
           !CALL_INFO_PROPERTIES.has(parent.name.text)
         ) {
-          const category = 'mostRecent-without-args';
+          const category = callName === 'first' ? 'first-without-args' : 'mostRecent-without-args';
           reporter.recordTodo(category, sourceFile, node);
           addTodoComment(node, category);
         }

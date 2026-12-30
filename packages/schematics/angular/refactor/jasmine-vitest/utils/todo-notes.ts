@@ -177,6 +177,13 @@ export const TODO_NOTES = {
       ' Please migrate this manually, for example with mockImplementation() that checks the arguments.',
     url: 'https://vitest.dev/api/mock.html#mockimplementation',
   },
+  'first-without-args': {
+    message:
+      'Direct usage of first() is not supported.' +
+      ' Please refactor to access .args, .returnValue, or .object directly' +
+      ' or use vi.mocked(spy).mock.calls[0].',
+    url: 'https://vitest.dev/api/mocked.html#mock-calls',
+  },
   'mostRecent-without-args': {
     message:
       'Direct usage of mostRecent() is not supported.' +
