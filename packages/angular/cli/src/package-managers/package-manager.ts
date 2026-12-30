@@ -74,10 +74,10 @@ export interface PackageManagerOptions {
   version?: string;
 
   /**
-   * An error that occurred during the initialization of the package manager.
-   * If provided, this error will be thrown when attempting to execute any command.
+   * If provided, the binary is verified the first time a command needs it,
+   * and an error with this message is thrown when it is not installed.
    */
-  initializationError?: Error;
+  notInstalledMessage?: string;
 }
 
 /**
@@ -91,9 +91,8 @@ export interface PackageManagerOptions {
 export class PackageManager {
   readonly #manifestCache = new Map<string, PackageManifest | null>();
   readonly #metadataCache = new Map<string, PackageMetadata | null>();
-  readonly #initializationError?: Error;
   #dependencyCache: Map<string, InstalledPackage> | null = null;
-  #version: string | undefined;
+  #version: Promise<string> | undefined;
   #minimumReleaseAge: Promise<number> | undefined;
   #releaseAgeExclude: Promise<ReleaseAgeExcludeMatcher> | undefined;
   #activeTasks = 0;
@@ -116,8 +115,9 @@ export class PackageManager {
     if (this.options.dryRun && !this.options.logger) {
       throw new Error('A logger must be provided when dryRun is enabled.');
     }
-    this.#version = options.version;
-    this.#initializationError = options.initializationError;
+    if (options.version) {
+      this.#version = Promise.resolve(options.version);
+    }
   }
 
   /**
@@ -128,15 +128,36 @@ export class PackageManager {
   }
 
   /**
-   * Ensures that the package manager is installed and available in the PATH.
-   * If it is not, this method will throw an error with instructions on how to install it.
+   * Verifies once that the package manager is installed, before the first command that runs it.
+   * It does nothing when `notInstalledMessage` is not set or during a dry run.
    *
-   * @throws {Error} If the package manager is not installed.
+   * @throws {Error} With `notInstalledMessage`, if the package manager is not installed.
    */
-  ensureInstalled(): void {
-    if (this.#initializationError) {
-      throw this.#initializationError;
+  async #ensureInstalled(): Promise<void> {
+    if (this.options.notInstalledMessage && !this.options.dryRun) {
+      await this.#resolveVersion();
     }
+  }
+
+  /**
+   * Runs the version command once and keeps the result, so the install check
+   * and `getVersion` share the same process.
+   */
+  #resolveVersion(): Promise<string> {
+    return (this.#version ??= this.#run(this.descriptor.versionCommand, {
+      skipInstallCheck: true,
+    }).then(
+      ({ stdout }) => stdout,
+      (error) => {
+        const message = this.options.notInstalledMessage;
+        if (message) {
+          throw new Error(message, { cause: error });
+        }
+
+        this.#version = undefined;
+        throw error;
+      },
+    ));
   }
 
   /**
@@ -203,12 +224,14 @@ export class PackageManager {
 
   async #run(
     args: readonly string[],
-    options: { timeout?: number; registry?: string; cwd?: string } = {},
+    options: { timeout?: number; registry?: string; cwd?: string; skipInstallCheck?: boolean } = {},
   ): Promise<{ stdout: string; stderr: string }> {
-    return this.#runWithThrottle(async () => {
-      this.ensureInstalled();
+    const { registry, cwd, skipInstallCheck, ...runOptions } = options;
+    if (!skipInstallCheck) {
+      await this.#ensureInstalled();
+    }
 
-      const { registry, cwd, ...runOptions } = options;
+    return this.#runWithThrottle(async () => {
       const finalArgs = [...args];
       let finalEnv: Record<string, string> | undefined;
 
@@ -451,18 +474,12 @@ export class PackageManager {
    * Gets the version of the package manager binary.
    */
   async getVersion(): Promise<string> {
-    if (this.#version) {
-      return this.#version;
+    const version = await this.#resolveVersion();
+    if (!valid(version)) {
+      throw new Error(`Invalid semver version for ${this.name}: "${version}"`);
     }
 
-    const { stdout } = await this.#run(this.descriptor.versionCommand);
-    this.#version = stdout.trim();
-
-    if (!valid(this.#version)) {
-      throw new Error(`Invalid semver version for ${this.name}: "${this.#version}"`);
-    }
-
-    return this.#version;
+    return version;
   }
 
   /**

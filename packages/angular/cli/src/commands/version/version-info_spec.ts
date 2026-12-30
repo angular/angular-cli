@@ -46,19 +46,15 @@ describe('gatherVersionInfo', () => {
   });
 
   it('should not fail when the package manager is not installed', async () => {
-    const packageManager = new PackageManager(
-      new MockHost(),
-      tempRoot,
-      SUPPORTED_PACKAGE_MANAGERS['bun'],
-      {
-        initializationError: new Error(
-          `The project is configured to use 'bun', but it is not installed.`,
-        ),
-      },
-    );
+    const host = new MockHost();
+    const runCommandSpy = spyOn(host, 'runCommand').and.rejectWith(new Error('spawn bun ENOENT'));
+    const packageManager = new PackageManager(host, tempRoot, SUPPORTED_PACKAGE_MANAGERS['bun'], {
+      notInstalledMessage: `The project is configured to use 'bun', but it is not installed.`,
+    });
 
     const info = await gatherVersionInfo(createContext(packageManager));
 
     expect(info.system.packageManager).toEqual({ name: 'bun', version: undefined });
+    expect(runCommandSpy).toHaveBeenCalledTimes(1);
   });
 });

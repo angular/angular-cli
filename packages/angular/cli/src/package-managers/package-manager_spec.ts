@@ -929,31 +929,118 @@ describe('PackageManager', () => {
     });
   });
 
-  describe('initializationError', () => {
-    it('should throw initializationError when running commands', async () => {
-      const error = new Error('Not installed');
-      const pm = new PackageManager(host, '/tmp', descriptor, { initializationError: error });
+  describe('notInstalledMessage', () => {
+    const notInstalledMessage = 'Not installed';
+    const versionCalls = () =>
+      runCommandSpy.calls.allArgs().filter(([, args]) => args[0] === '--version');
 
-      expect(() => pm.ensureInstalled()).toThrow(error);
-      await expectAsync(pm.getVersion()).toBeRejectedWith(error);
-      await expectAsync(pm.install()).toBeRejectedWith(error);
-      await expectAsync(pm.add('foo', 'none', false, false, false)).toBeRejectedWith(error);
+    it('should not run the binary until a command needs it', async () => {
+      const pm = new PackageManager(host, '/tmp', descriptor, { notInstalledMessage });
+      expect(runCommandSpy).not.toHaveBeenCalled();
+
+      expect(await pm.getVersion()).toBe('1.2.3');
+      expect(await pm.getVersion()).toBe('1.2.3');
+      expect(runCommandSpy).toHaveBeenCalledTimes(1);
     });
 
-    it('should not throw initializationError for operations that do not require the binary', async () => {
-      const error = new Error('Not installed');
-      const pm = new PackageManager(host, '/tmp', descriptor, { initializationError: error });
+    it('should reuse the version read by the check of another command', async () => {
+      const pm = new PackageManager(host, '/tmp', descriptor, { notInstalledMessage });
+
+      await pm.install();
+      expect(await pm.getVersion()).toBe('1.2.3');
+      expect(runCommandSpy).toHaveBeenCalledTimes(2);
+      expect(versionCalls().length).toBe(1);
+    });
+
+    it('should throw an error with the message when the binary is not installed', async () => {
+      const pm = new PackageManager(host, '/tmp', descriptor, { notInstalledMessage });
+      const cause = new Error('spawn npm ENOENT');
+      runCommandSpy.and.rejectWith(cause);
+      const expected = jasmine.objectContaining({ message: notInstalledMessage, cause });
+
+      await expectAsync(pm.getVersion()).toBeRejectedWith(expected);
+      await expectAsync(pm.install()).toBeRejectedWith(expected);
+      await expectAsync(pm.add('foo', 'none', false, false, false)).toBeRejectedWith(expected);
+      expect(runCommandSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('should run the version command again after a failure without the message', async () => {
+      const pm = new PackageManager(host, '/tmp', descriptor);
+      const error = new Error('Temporary failure');
+      runCommandSpy.and.rejectWith(error);
+
+      await expectAsync(pm.getVersion()).toBeRejectedWith(error);
+      runCommandSpy.and.resolveTo({ stdout: '1.2.3', stderr: '' });
+      expect(await pm.getVersion()).toBe('1.2.3');
+      expect(runCommandSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('should check once when more commands than the throttle limit start together', async () => {
+      const pm = new PackageManager(host, '/tmp', descriptor, { notInstalledMessage });
+      let resolveVersion!: (value: { stdout: string; stderr: string }) => void;
+      runCommandSpy.and.callFake((_binary: string, args: readonly string[]) =>
+        args[0] === '--version'
+          ? new Promise((resolve) => (resolveVersion = resolve))
+          : Promise.resolve({ stdout: '', stderr: '' }),
+      );
+
+      const installs = Array.from({ length: 7 }, () => pm.install());
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(runCommandSpy).toHaveBeenCalledTimes(1);
+
+      resolveVersion({ stdout: '1.2.3', stderr: '' });
+      await Promise.all(installs);
+      expect(runCommandSpy).toHaveBeenCalledTimes(8);
+      expect(versionCalls().length).toBe(1);
+    });
+
+    it('should validate the version after another command ran the check', async () => {
+      const pm = new PackageManager(host, '/tmp', descriptor, { notInstalledMessage });
+      runCommandSpy.and.resolveTo({ stdout: 'not-a-version', stderr: '' });
+
+      await pm.install();
+      await expectAsync(pm.getVersion()).toBeRejectedWithError(/Invalid semver version/);
+      await expectAsync(pm.getVersion()).toBeRejectedWithError(/Invalid semver version/);
+      expect(runCommandSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('should run the version command once when it prints nothing', async () => {
+      const pm = new PackageManager(host, '/tmp', descriptor, { notInstalledMessage });
+      runCommandSpy.and.resolveTo({ stdout: '', stderr: '' });
+
+      await expectAsync(pm.getVersion()).toBeRejectedWithError(/Invalid semver version/);
+      await expectAsync(pm.getVersion()).toBeRejectedWithError(/Invalid semver version/);
+      expect(runCommandSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not run the binary during a dry run', async () => {
+      const logger = { debug: () => {}, info: jasmine.createSpy('info') };
+      const pm = new PackageManager(host, '/tmp', descriptor, {
+        notInstalledMessage,
+        dryRun: true,
+        logger,
+      });
+
+      await pm.install();
+      expect(runCommandSpy).not.toHaveBeenCalled();
+      expect(logger.info).toHaveBeenCalledOnceWith(jasmine.stringContaining('[DRY RUN]'));
+      expect(logger.info).not.toHaveBeenCalledWith(jasmine.stringContaining('--version'));
+    });
+
+    it('should not throw for operations that do not require the binary', async () => {
+      const pm = new PackageManager(host, '/tmp', descriptor, { notInstalledMessage });
+      runCommandSpy.and.rejectWith(new Error('spawn npm ENOENT'));
 
       // Mock readFile for getManifest directory case
       spyOn(host, 'readFile').and.resolveTo('{"name": "foo", "version": "1.0.0"}');
 
-      // Should not throw
       const manifest = await pm.getManifest({
         type: 'directory',
         fetchSpec: '/tmp/foo',
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
       } as any);
       expect(manifest).toEqual({ name: 'foo', version: '1.0.0' });
+      expect(runCommandSpy).not.toHaveBeenCalled();
     });
   });
 
