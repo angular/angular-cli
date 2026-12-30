@@ -36,7 +36,24 @@ describe('Jasmine to Vitest Transformer - transformSpies', () => {
     {
       description: 'should transform .and.returnValues() to chained .mockReturnValueOnce() calls',
       input: `spyOn(service, 'myMethod').and.returnValues('a', 'b', 'c');`,
-      expected: `vi.spyOn(service, 'myMethod').mockReturnValueOnce('a').mockReturnValueOnce('b').mockReturnValueOnce('c');`,
+      // eslint-disable-next-line max-len
+      expected: `vi.spyOn(service, 'myMethod').mockReturnValue(undefined).mockReturnValueOnce('a').mockReturnValueOnce('b').mockReturnValueOnce('c');`,
+    },
+    {
+      description:
+        'should stub spyOnProperty when transforming .and.returnValues() to .mockReturnValueOnce() calls',
+      input: `spyOnProperty(service, 'myProp').and.returnValues('a', 'b');`,
+      expected: `vi.spyOn(service, 'myProp', 'get').mockReturnValue(undefined).mockReturnValueOnce('a').mockReturnValueOnce('b');`,
+    },
+    {
+      description: 'should not stub an existing spy when transforming .and.returnValues()',
+      input: `mySpy.and.returnValues('a', 'b');`,
+      expected: `mySpy.mockReturnValueOnce('a').mockReturnValueOnce('b');`,
+    },
+    {
+      description: 'should not stub jasmine.createSpy() when transforming .and.returnValues()',
+      input: `const mySpy = jasmine.createSpy('mySpy').and.returnValues('a', 'b');`,
+      expected: `const mySpy = vi.fn().mockName('mySpy').mockReturnValueOnce('a').mockReturnValueOnce('b');`,
     },
     {
       description: 'should transform .and.callFake(...) to .mockImplementation(...)',
@@ -123,7 +140,7 @@ getSpy().and.callThrough();`,
     {
       description: 'should handle .and.returnValues() with no arguments',
       input: `spyOn(service, 'myMethod').and.returnValues();`,
-      expected: `vi.spyOn(service, 'myMethod');`,
+      expected: `vi.spyOn(service, 'myMethod').mockReturnValue(undefined);`,
     },
     {
       description:

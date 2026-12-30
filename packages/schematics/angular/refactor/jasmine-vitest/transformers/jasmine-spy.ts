@@ -151,6 +151,22 @@ function isSpyCreation(node: ts.Expression): boolean {
   return isJasmineCallExpression(expression, 'createSpy');
 }
 
+function isSpyOnCall(node: ts.Expression): boolean {
+  const expression = unwrapExpression(node);
+
+  return (
+    ts.isCallExpression(expression) &&
+    ts.isIdentifier(expression.expression) &&
+    (expression.expression.text === 'spyOn' || expression.expression.text === 'spyOnProperty')
+  );
+}
+
+function createUndefinedStub(spy: ts.Expression): ts.CallExpression {
+  return ts.factory.createCallExpression(createPropertyAccess(spy, 'mockReturnValue'), undefined, [
+    ts.factory.createIdentifier('undefined'),
+  ]);
+}
+
 function transformPrimarySpy(node: ts.CallExpression, refactorCtx: RefactorContext): ts.Node {
   const { sourceFile, reporter, pendingVitestValueImports } = refactorCtx;
   if (
@@ -272,12 +288,16 @@ function transformSpyStrategy(node: ts.CallExpression, refactorCtx: RefactorCont
             'Transformed `.and.returnValues()` to chained `.mockReturnValueOnce()` calls.',
           );
           const returnValues = node.arguments;
-          if (returnValues.length === 0) {
-            // No values, so it's a no-op. Just transform the spyOn call.
-            return transformSpies(spyCall, refactorCtx);
-          }
           // spy.and.returnValues(a, b) -> spy.mockReturnValueOnce(a).mockReturnValueOnce(b)
           let chainedCall: ts.Expression = spyCall;
+          if (isSpyOnCall(spyCall)) {
+            // A Jasmine spy returns `undefined` once the values are used up, while `vi.spyOn`
+            // would call the original implementation. Stub the spy to keep that behavior.
+            chainedCall = createUndefinedStub(chainedCall);
+          } else if (returnValues.length === 0) {
+            // No values, so it's a no-op. Just transform the spy.
+            return transformSpies(spyCall, refactorCtx);
+          }
           for (const value of returnValues) {
             const mockCall = ts.factory.createCallExpression(
               createPropertyAccess(chainedCall, 'mockReturnValueOnce'),
