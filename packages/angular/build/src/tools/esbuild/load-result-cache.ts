@@ -8,6 +8,7 @@
 
 import type { OnLoadResult, PluginBuild } from 'esbuild';
 import { normalize } from 'node:path';
+import { canonicalizePath } from '../../utils/path';
 
 export interface LoadResultCache {
   get(path: string): OnLoadResult | Promise<OnLoadResult | undefined> | undefined;
@@ -68,12 +69,14 @@ export class MemoryLoadResultCache implements LoadResultCache {
       }
     }
 
-    const currentNormalizedWatchFiles = new Set(result.watchFiles?.map(normalize) ?? []);
+    const currentNormalizedWatchFiles = new Set(
+      result.watchFiles?.map((file) => canonicalizePath(normalize(file))),
+    );
 
     // Clean up any previous file dependencies that are no longer referenced
     if (previousWatchFiles) {
       for (const watchFile of previousWatchFiles) {
-        const normalizedWatchFile = normalize(watchFile);
+        const normalizedWatchFile = canonicalizePath(normalize(watchFile));
         if (!currentNormalizedWatchFiles.has(normalizedWatchFile)) {
           const affected = this.#fileDependencies.get(normalizedWatchFile);
           if (affected) {
@@ -93,22 +96,18 @@ export class MemoryLoadResultCache implements LoadResultCache {
     }
 
     this.#loadResults.set(path, result);
-    if (result.watchFiles) {
-      for (const watchFile of result.watchFiles) {
-        // Normalize the watch file path to ensure OS consistent paths
-        const normalizedWatchFile = normalize(watchFile);
-        let affected = this.#fileDependencies.get(normalizedWatchFile);
-        if (affected === undefined) {
-          affected = new Set();
-          this.#fileDependencies.set(normalizedWatchFile, affected);
-        }
-        affected.add(path);
+    for (const watchFile of currentNormalizedWatchFiles) {
+      let affected = this.#fileDependencies.get(watchFile);
+      if (affected === undefined) {
+        affected = new Set();
+        this.#fileDependencies.set(watchFile, affected);
       }
+      affected.add(path);
     }
   }
 
   invalidate(path: string): boolean {
-    const affectedPaths = this.#fileDependencies.get(path);
+    const affectedPaths = this.#fileDependencies.get(canonicalizePath(normalize(path)));
     if (!affectedPaths) {
       return false;
     }
