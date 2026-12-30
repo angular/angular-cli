@@ -66,7 +66,7 @@
     },
     "watch": {
       "type": "boolean",
-      "description": "Enables watch mode, which re-runs tests when source files change. Defaults to `true` in TTY environments and `false` otherwise."
+      "description": "Enables watch mode, which re-runs tests when source files change. Defaults to `true` in TTY environments and `false` otherwise. With Vitest's experimental `preParse` option, a `.only` in one test file may not exclude tests in other files on incremental reruns. Use `--filter` to focus tests by name in watch mode, or `--no-watch` to apply cross-file `.only` filtering in a single run."
     },
     "headless": {
       "type": "boolean",
