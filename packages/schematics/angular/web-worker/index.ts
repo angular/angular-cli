@@ -37,7 +37,9 @@ function addSnippet(options: WebWorkerOptions): Rule {
       return;
     }
 
-    const fileRegExp = new RegExp(`^${options.name}(?:\\..+)?\\.ts$`);
+    // The generated worker file name is dasherized.
+    const workerName = strings.dasherize(options.name);
+    const fileRegExp = new RegExp(`^(?:${options.name}|${workerName})(?:\\..+)?\\.ts$`);
     const siblingModules = host
       .getDir(options.path)
       .subfiles // Find all files that start with the same name, are ts files,
@@ -56,7 +58,7 @@ function addSnippet(options: WebWorkerOptions): Rule {
     const workerCreationSnippet = `
 if (typeof Worker !== 'undefined') {
   // Create a new
-  const worker = new Worker(new URL('./${options.name}.worker', import.meta.url));
+  const worker = new Worker(new URL('./${workerName}.worker', import.meta.url));
   worker.onmessage = ({ data }) => {
     ${logMessage}
   };
