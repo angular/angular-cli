@@ -119,8 +119,10 @@ export class SchematicTestRunner {
   }
 
   callRule(rule: Rule, tree: Tree, parentContext?: Partial<SchematicContext>): Observable<Tree> {
-    const context = this._engine.createContext({} as Schematic<{}, {}>, parentContext);
+    const { logger = this._logger, ...contextOptions } = parentContext ?? {};
+    const context = this._engine.createContext({} as Schematic<{}, {}>, contextOptions);
 
-    return callRule(rule, observableOf(tree), context);
+    // A standalone rule has no schematic name from which to create a child logger.
+    return callRule(rule, observableOf(tree), Object.assign(context, { logger }));
   }
 }

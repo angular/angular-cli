@@ -43,6 +43,7 @@ ts_project(
         ":node_modules/rxjs",
         ":schematics",
         "//:node_modules/@types/jasmine",
+        "//:node_modules/@types/node",
         "//packages/angular_devkit/schematics/testing",
     ],
 )
