@@ -121,10 +121,12 @@ export function buildDefaultPath(project: workspaces.ProjectDefinition): string 
     project.sourceRoot === project.root;
   const root =
     project.sourceRoot && !isLibraryAtRoot ? `/${project.sourceRoot}/` : `/${project.root}/src/`;
-  const projectDirName =
-    project.extensions['projectType'] === ProjectType.Application ? 'app' : 'lib';
 
-  return `${root}${projectDirName}`;
+  if (project.extensions['projectType'] === ProjectType.Application) {
+    return root.replace(/\/$/, '');
+  }
+
+  return `${root}lib`;
 }
 
 export async function createDefaultPath(tree: Tree, projectName: string): Promise<string> {

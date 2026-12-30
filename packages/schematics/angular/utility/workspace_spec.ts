@@ -148,19 +148,19 @@ describe('buildDefaultPath', () => {
     };
   }
 
-  it('returns /<sourceRoot>/app for an application with sourceRoot', () => {
+  it('returns /<sourceRoot> for an application with sourceRoot', () => {
     const project = createProject(ProjectType.Application, 'projects/app', 'projects/app/src');
-    expect(buildDefaultPath(project)).toBe('/projects/app/src/app');
+    expect(buildDefaultPath(project)).toBe('/projects/app/src');
   });
 
-  it('returns /<sourceRoot>/app for an application with sourceRoot equal to root', () => {
+  it('returns /<sourceRoot> for an application with sourceRoot equal to root', () => {
     const project = createProject(ProjectType.Application, 'projects/app', 'projects/app');
-    expect(buildDefaultPath(project)).toBe('/projects/app/app');
+    expect(buildDefaultPath(project)).toBe('/projects/app');
   });
 
-  it('returns /<root>/src/app for an application without sourceRoot', () => {
+  it('returns /<root>/src for an application without sourceRoot', () => {
     const project = createProject(ProjectType.Application, 'projects/app');
-    expect(buildDefaultPath(project)).toBe('/projects/app/src/app');
+    expect(buildDefaultPath(project)).toBe('/projects/app/src');
   });
 
   it('returns /<root>/src/lib for a library with sourceRoot equal to root', () => {
