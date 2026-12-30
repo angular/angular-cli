@@ -285,7 +285,8 @@ export function transformExpectAsync(
       node,
       `Transformed \`expectAsync(...).${matcherName}\` to \`expect(...).${mapping.base}.${mapping.matcher}\`.`,
     );
-    const newExpectCall = createExpectCallExpression([expectCall.arguments[0]]);
+    // Keep the message added by `transformWithContext`, if any.
+    const newExpectCall = createExpectCallExpression([...expectCall.arguments]);
     let newMatcherChain: ts.Expression = createPropertyAccess(newExpectCall, mapping.base);
 
     if (mapping.not) {
@@ -571,10 +572,11 @@ export function transformWithContext(
 
   const expectCall = withContextCall.expression.expression;
 
+  // `expectAsync(...)` is converted to `expect(...)` afterwards by `transformExpectAsync`.
   if (
     !ts.isCallExpression(expectCall) ||
     !ts.isIdentifier(expectCall.expression) ||
-    expectCall.expression.text !== 'expect'
+    (expectCall.expression.text !== 'expect' && expectCall.expression.text !== 'expectAsync')
   ) {
     return node;
   }
