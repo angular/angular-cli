@@ -47,6 +47,25 @@ describe('bundle-calculator', () => {
       });
     });
 
+    it('reports differences smaller than a byte for percentage budgets', () => {
+      const budgets: BudgetEntry[] = [{ type: BudgetType.Any, baseline: '1001b', warning: '50%' }];
+      const stats = {
+        chunks: [],
+        assets: [
+          { name: 'small.js', size: 500 },
+          { name: 'within.js', size: 1501 },
+          { name: 'large.js', size: 1502 },
+        ],
+      };
+
+      const failures = Array.from(checkBudgets(budgets, stats));
+
+      expect(failures.map(({ label }) => label)).toEqual(['small.js', 'large.js']);
+      for (const failure of failures) {
+        expect(failure.message).toContain('was not met by < 1 byte');
+      }
+    });
+
     it('yields minimum budgets exceeded', () => {
       const budgets: BudgetEntry[] = [
         {

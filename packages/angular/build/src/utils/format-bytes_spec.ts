@@ -9,6 +9,13 @@
 import { formatSize } from './format-bytes';
 
 describe('formatSize', () => {
+  it('distinguishes positive fractions of a byte from zero and whole bytes', () => {
+    expect(formatSize(0)).toBe('0 bytes');
+    expect(formatSize(0.1)).toBe('< 1 byte');
+    expect(formatSize(0.9)).toBe('< 1 byte');
+    expect(formatSize(2)).toBe('2 bytes');
+  });
+
   it('1000 bytes to be 1kB', () => {
     expect(formatSize(1000)).toBe('1.00 kB');
   });
