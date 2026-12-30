@@ -12,7 +12,7 @@ import { type AngularTransformContext, getStringLiteralValue } from './transform
  * Callback that processes a discovered web worker entry point and returns the replacement
  * specifier to emit (or the original `file` if it should remain unchanged).
  */
-export type WebWorkerFileProcessor = (file: string, importer: string) => string;
+export type WebWorkerFileProcessor = (file: string, importer: string) => string | Promise<string>;
 
 /**
  * Fast-path check for whether source code may contain a `Worker` or `SharedWorker` instantiation
@@ -27,14 +27,20 @@ export function mightContainWebWorker(code: string): boolean {
  * and rewrites their URL string arguments to the bundled worker path returned by `fileProcessor`.
  * Unsupported worker expressions are left in their original form.
  */
-export function applyWebWorkerTransform(
+export async function applyWebWorkerTransform(
   context: AngularTransformContext,
   fileProcessor: WebWorkerFileProcessor,
-): void {
+): Promise<void> {
   if (context.getModule().importMetas.length === 0) {
     return;
   }
 
+  const pending: {
+    filePath: string;
+    fileStart: number;
+    fileEnd: number;
+    appendOptionsPos?: number;
+  }[] = [];
   const visitor = new context.Visitor({
     NewExpression(node) {
       // Check if the node is a valid new expression for a Worker or SharedWorker.
@@ -84,19 +90,35 @@ export function applyWebWorkerTransform(
         return;
       }
 
-      const replacementPath = fileProcessor(filePath, context.filename);
-      if (replacementPath === filePath) {
-        return;
-      }
-
-      context.source.overwrite(fileArg.start, fileArg.end, JSON.stringify(replacementPath));
-      if (node.arguments.length === 1) {
-        // Insert after the URL argument (before any trailing comma or comment) so the default
-        // module options object remains valid syntax.
-        context.source.appendRight(workerUrlNode.end, ', { type: "module" }');
-      }
+      pending.push({
+        filePath,
+        fileStart: fileArg.start,
+        fileEnd: fileArg.end,
+        appendOptionsPos: node.arguments.length === 1 ? workerUrlNode.end : undefined,
+      });
     },
   });
 
   visitor.visit(context.getProgram());
+  if (pending.length === 0) {
+    return;
+  }
+
+  const replacements = await Promise.all(
+    pending.map(({ filePath }) => fileProcessor(filePath, context.filename)),
+  );
+  for (let i = 0; i < pending.length; i++) {
+    const entry = pending[i];
+    const replacementPath = replacements[i];
+    if (replacementPath === entry.filePath) {
+      continue;
+    }
+
+    context.source.overwrite(entry.fileStart, entry.fileEnd, JSON.stringify(replacementPath));
+    if (entry.appendOptionsPos !== undefined) {
+      // Insert after the URL argument (before any trailing comma or comment) so the default
+      // module options object remains valid syntax.
+      context.source.appendRight(entry.appendOptionsPos, ', { type: "module" }');
+    }
+  }
 }

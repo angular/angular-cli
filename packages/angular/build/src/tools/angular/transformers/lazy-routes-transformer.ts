@@ -19,7 +19,10 @@ import { type AngularTransformContext, getStringLiteralValue } from './transform
  * Resolves a dynamic import module specifier relative to `containingFile` to a POSIX-normalized
  * file path, or `undefined` if the module cannot be resolved.
  */
-export type ResolveModuleFn = (specifier: string, containingFile: string) => string | undefined;
+export type ResolveModuleFn = (
+  specifier: string,
+  containingFile: string,
+) => string | undefined | Promise<string | undefined>;
 
 /**
  * Options for applying the lazy-routes SSR metadata transformation.
@@ -65,14 +68,15 @@ export function mightContainLazyRoutes(code: string): boolean {
  * ];
  * ```
  */
-export function applyLazyRoutesTransform(
+export async function applyLazyRoutesTransform(
   context: AngularTransformContext,
   options: LazyRoutesTransformOptions,
-): void {
+): Promise<void> {
   if (context.getModule().dynamicImports.length === 0) {
     return;
   }
 
+  const pending: { specifier: string; insertPos: number }[] = [];
   const visitor = new context.Visitor({
     ObjectExpression(node) {
       const loadProperty = getLoadComponentOrChildrenProperty(node);
@@ -85,21 +89,31 @@ export function applyLazyRoutesTransform(
         return;
       }
 
-      const resolvedPath = options.resolveModule(specifier, context.filename);
-      if (!resolvedPath) {
-        return;
-      }
-
-      const resolvedRelativePath = relative(options.basePath, resolvedPath);
       const lastProperty = node.properties[node.properties.length - 1];
-      context.source.appendRight(
-        lastProperty.end,
-        `, ...(typeof ngServerMode !== "undefined" && ngServerMode ? { ɵentryName: ${JSON.stringify(resolvedRelativePath)} } : {})`,
-      );
+      pending.push({ specifier, insertPos: lastProperty.end });
     },
   });
 
   visitor.visit(context.getProgram());
+  if (pending.length === 0) {
+    return;
+  }
+
+  const resolvedPaths = await Promise.all(
+    pending.map(({ specifier }) => options.resolveModule(specifier, context.filename)),
+  );
+  for (let i = 0; i < pending.length; i++) {
+    const resolvedPath = resolvedPaths[i];
+    if (!resolvedPath) {
+      continue;
+    }
+
+    const resolvedRelativePath = relative(options.basePath, resolvedPath);
+    context.source.appendRight(
+      pending[i].insertPos,
+      `, ...(typeof ngServerMode !== "undefined" && ngServerMode ? { ɵentryName: ${JSON.stringify(resolvedRelativePath)} } : {})`,
+    );
+  }
 }
 
 /**
