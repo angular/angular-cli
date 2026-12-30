@@ -174,6 +174,51 @@ describe('Serve Tools', () => {
     expect(stopResult.structuredContent.logs).toEqual(['Fatal error.']);
   });
 
+  it('should report a failure when the server exits before its first build finishes', async () => {
+    await startDevserver({}, mockContext);
+
+    // The server prints an error, then crashes with exit code 1.
+    mockProcess.stdout.emit('data', 'Error: Schema validation failed.\n');
+    mockProcess.emit('close', 1);
+
+    // Ask for the build result, like an AI tool would.
+    const waitResult = await waitForDevserverBuild({ timeout: 10 }, mockContext);
+
+    expect(waitResult.structuredContent.status).toBe('failure');
+    expect(waitResult.structuredContent.logs).toEqual(['Error: Schema validation failed.']);
+  });
+
+  it('should report a failure when the server exits after a successful build', async () => {
+    await startDevserver({}, mockContext);
+    mockProcess.stdout.emit('data', 'Application bundle generation complete.\n');
+    mockProcess.emit('close', 1);
+
+    const waitResult = await waitForDevserverBuild({ timeout: 10 }, mockContext);
+    expect(waitResult.structuredContent.status).toBe('failure');
+  });
+
+  it('should not report a failure when the server is stopped during a wait', async () => {
+    await startDevserver({}, mockContext);
+    const waitPromise = waitForDevserverBuild({ timeout: 10 }, mockContext);
+
+    await stopDevserver({}, mockContext);
+    mockProcess.emit('close', null);
+
+    const waitResult = await waitPromise;
+    expect(waitResult.structuredContent.status).toBe('unknown');
+  });
+
+  it('should start a new server after the previous one exits', async () => {
+    await startDevserver({}, mockContext);
+    mockProcess.emit('close', 1);
+
+    const startResult = await startDevserver({}, mockContext);
+    expect(startResult.structuredContent.message).toBe(
+      `Development server for project 'my-app' started and watching for workspace changes.`,
+    );
+    expect(mockHost.startNgProcess).toHaveBeenCalledTimes(2);
+  });
+
   it('wait should timeout if build takes too long', async () => {
     addProjectToWorkspace(mockContext.workspace.projects, 'timeout-app');
     await startDevserver({ project: 'timeout-app' }, mockContext);
