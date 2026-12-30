@@ -110,6 +110,8 @@ export class CommonEngine {
 
           throw error;
         }
+      } else if (url.startsWith('//')) {
+        throw new Error('URL must not be protocol-relative.');
       } else if (hasBackslashOrDotSegment(url)) {
         throw new Error('URL must not contain a backslash or a dot segment in its host or path.');
       }

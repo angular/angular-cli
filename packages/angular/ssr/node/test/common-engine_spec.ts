@@ -77,6 +77,18 @@ describe('CommonEngine', () => {
     expect(bootstrap).not.toHaveBeenCalled();
   });
 
+  it('should reject a protocol-relative URL', async () => {
+    const bootstrap = jasmine.createSpy('bootstrap');
+
+    for (const url of ['//example.com/admin', '///admin']) {
+      await expectAsync(commonEngine.render({ ...renderOptions, url, bootstrap }))
+        .withContext(url)
+        .toBeRejectedWithError(Error, 'URL must not be protocol-relative.');
+    }
+
+    expect(bootstrap).not.toHaveBeenCalled();
+  });
+
   it('should only suggest "allowedHosts" when the host is not allowed', async () => {
     const consoleErrorSpy = spyOn(console, 'error');
     const hint =
