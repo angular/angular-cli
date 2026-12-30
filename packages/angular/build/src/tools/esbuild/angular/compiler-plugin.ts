@@ -35,6 +35,7 @@ import { LoadResultCache, createCachedLoad } from '../load-result-cache';
 import { AngularCompilationContext, PrimaryCompilationContext } from './compilation-state';
 import { ComponentStylesheetBundler } from './component-stylesheets';
 import { FileReferenceTracker } from './file-reference-tracker';
+import { createHostResolver } from './host-resolver';
 import { setupJitPluginCallbacks } from './jit-plugin-callbacks';
 import { rewriteForBazel } from './rewrite-bazel-paths';
 import { SourceFileCache } from './source-file-cache';
@@ -78,6 +79,7 @@ export function createCompilerPlugin(
       let setupWarnings: PartialMessage[] | undefined = [];
       let diagnosticsPromise: ReturnType<AngularCompilation['diagnoseFiles']> | undefined;
       const preserveSymlinks = build.initialOptions.preserveSymlinks;
+      const resolveHostModule = createHostResolver(build);
 
       // Initialize a worker pool for JavaScript transformations.
       // Webcontainers currently do not support this persistent cache store.
@@ -202,6 +204,7 @@ export function createCompilerPlugin(
         const hostOptions: AngularHostOptions = {
           fileReplacements: pluginOptions.fileReplacements,
           modifiedFiles,
+          resolve: resolveHostModule,
           async transformStylesheet(data, containingFile, stylesheetFile, order, className) {
             let stylesheetResult;
             let resultSource = stylesheetFile ?? containingFile;

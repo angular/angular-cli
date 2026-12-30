@@ -15,10 +15,39 @@ import { calculateHash } from '../../utils/hash';
 export type AngularCompilerOptions = ng.CompilerOptions;
 export type AngularCompilerHost = ng.CompilerHost;
 
+/** The import forms that {@link AngularHostOptions.resolve} can resolve. */
+export type AngularHostResolveKind = 'import-statement' | 'dynamic-import';
+
+export interface AngularHostResolveResult {
+  /**
+   * The absolute path of the resolved file. For an external module this is the path reported by
+   * the bundler, which is the unresolved specifier when the module's package is not bundled.
+   */
+  path: string;
+
+  /** Whether the bundler leaves the module out of the bundle. */
+  external: boolean;
+}
+
 export interface AngularHostOptions {
   fileReplacements?: Record<string, string>;
   modifiedFiles?: Set<string>;
   externalStylesheets?: Map<string, string>;
+
+  /**
+   * Resolves a module specifier in the same way as the bundler. Resolves to `undefined` when the
+   * specifier does not resolve to a file or an external module. The `fileReplacements` are not
+   * applied to the result.
+   * @param specifier The module specifier of an import.
+   * @param importer The absolute path of the file that contains the import.
+   * @param kind The import form being resolved.
+   */
+  resolve?(
+    specifier: string,
+    importer: string,
+    kind: AngularHostResolveKind,
+  ): Promise<AngularHostResolveResult | undefined>;
+
   transformStylesheet(
     data: string,
     containingFile: string,
