@@ -50,6 +50,9 @@ async function processTestTargetOptions(
       }
     }
 
+    // Remove "builderMode" option since the builder will always use "application"
+    delete options['builderMode'];
+
     // Map Karma options to Unit-Test options
     if (options['codeCoverage'] !== undefined) {
       options['coverage'] = options['codeCoverage'];

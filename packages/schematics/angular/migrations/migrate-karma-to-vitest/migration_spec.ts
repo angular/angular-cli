@@ -142,6 +142,34 @@ describe('Migration from Karma to Vitest unit-test builder', () => {
     expect(newProjects.app.targets.test.options.buildTarget).toBeUndefined();
   });
 
+  it('should move "preserveSymlinks" and "poll" to testing configuration', async () => {
+    const { projects } = tree.readJson('/angular.json') as any;
+    projects.app.targets.test.options.preserveSymlinks = true;
+    projects.app.targets.test.options.poll = 1000;
+    tree.overwrite('/angular.json', JSON.stringify({ version: 1, projects }));
+
+    const newTree = await schematicRunner.runSchematic('migrate-karma-to-vitest', {}, tree);
+    const { projects: newProjects } = newTree.readJson('/angular.json') as any;
+
+    expect(newProjects.app.targets.build.configurations.testing.preserveSymlinks).toBeTrue();
+    expect(newProjects.app.targets.build.configurations.testing.poll).toBe(1000);
+    expect(newProjects.app.targets.test.options.preserveSymlinks).toBeUndefined();
+    expect(newProjects.app.targets.test.options.poll).toBeUndefined();
+  });
+
+  it('should remove "builderMode" option', async () => {
+    const { projects } = tree.readJson('/angular.json') as any;
+    projects.app.targets.test.builder = '@angular-devkit/build-angular:karma';
+    projects.app.targets.test.options.builderMode = 'application';
+    tree.overwrite('/angular.json', JSON.stringify({ version: 1, projects }));
+
+    const newTree = await schematicRunner.runSchematic('migrate-karma-to-vitest', {}, tree);
+    const { projects: newProjects } = newTree.readJson('/angular.json') as any;
+
+    expect(newProjects.app.targets.test.options.builderMode).toBeUndefined();
+    expect(newProjects.app.targets.build.configurations.testing.builderMode).toBeUndefined();
+  });
+
   it('should skip migration for library projects', async () => {
     const { projects } = tree.readJson('/angular.json') as any;
     projects.app.projectType = 'library';

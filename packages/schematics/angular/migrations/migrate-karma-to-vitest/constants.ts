@@ -41,4 +41,6 @@ export const BUILD_OPTIONS_KEYS = [
   'fileReplacements',
   'webWorkerTsConfig',
   'aot',
+  'preserveSymlinks',
+  'poll',
 ];
