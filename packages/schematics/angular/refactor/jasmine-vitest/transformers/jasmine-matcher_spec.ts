@@ -72,9 +72,25 @@ describe('transformExpectAsync', () => {
       expected: `await expect(myPromise).rejects.toEqual('Error');`,
     },
     {
-      description: 'should transform expectAsync(...).toBeRejectedWithError(ErrorClass, message)',
+      description: 'should transform expectAsync(...).toBeRejectedWithError(ErrorClass)',
+      input: `await expectAsync(myPromise).toBeRejectedWithError(TypeError);`,
+      expected: `await expect(myPromise).rejects.toThrowError(TypeError);`,
+    },
+    {
+      description: 'should transform expectAsync(...).toBeRejectedWithError(message)',
+      input: `await expectAsync(myPromise).toBeRejectedWithError('Failed');`,
+      expected: `await expect(myPromise).rejects.toThrowError('Failed');`,
+    },
+    {
+      description:
+        'should add a TODO for expectAsync(...).toBeRejectedWithError(ErrorClass, message)',
       input: `await expectAsync(myPromise).toBeRejectedWithError(TypeError, 'Failed');`,
-      expected: `await expect(myPromise).rejects.toThrowError(TypeError, 'Failed');`,
+      /* eslint-disable max-len */
+      expected: `
+          // TODO: vitest-migration: Vitest's \`.toThrowError()\` accepts a single argument, so the expected message passed as the second argument is not checked. Please assert the error message separately. See: https://vitest.dev/api/expect.html#tothrowerror
+          await expect(myPromise).rejects.toThrowError(TypeError, 'Failed');
+        `,
+      /* eslint-enable max-len */
     },
     {
       description: 'should add a TODO for an unknown expectAsync matcher',
@@ -159,6 +175,33 @@ describe('transformSyntacticSugarMatchers', () => {
       input: `expect(() => {}).toThrowMatching((e) => e.message === 'foo');`,
       expected: `// TODO: vitest-migration: Unsupported matcher ".toThrowMatching()" found. Please migrate this manually. See: https://vitest.dev/api/expect.html#tothrowerror
 expect(() => {}).toThrowMatching((e) => e.message === 'foo');`,
+    },
+    {
+      description: 'should not add a TODO for toThrowError with a single argument',
+      input: `expect(() => {}).toThrowError(TypeError);`,
+      expected: `expect(() => {}).toThrowError(TypeError);`,
+    },
+    {
+      description: 'should add a TODO for toThrowError with an error type and a message',
+      input: `expect(() => {}).toThrowError(TypeError, 'foo');`,
+      // eslint-disable-next-line max-len
+      expected: `// TODO: vitest-migration: Vitest's \`.toThrowError()\` accepts a single argument, so the expected message passed as the second argument is not checked. Please assert the error message separately. See: https://vitest.dev/api/expect.html#tothrowerror
+expect(() => {}).toThrowError(TypeError, 'foo');`,
+    },
+    {
+      description: 'should add a TODO for a negated toThrowError with an error type and a message',
+      input: `expect(() => {}).not.toThrowError(TypeError, /foo/);`,
+      // eslint-disable-next-line max-len
+      expected: `// TODO: vitest-migration: Vitest's \`.toThrowError()\` accepts a single argument, so the expected message passed as the second argument is not checked. Please assert the error message separately. See: https://vitest.dev/api/expect.html#tothrowerror
+expect(() => {}).not.toThrowError(TypeError, /foo/);`,
+    },
+    {
+      description:
+        'should add a TODO for toThrowError with an error type and a message after withContext',
+      input: `expect(() => {}).withContext('context').toThrowError(TypeError, 'foo');`,
+      // eslint-disable-next-line max-len
+      expected: `// TODO: vitest-migration: Vitest's \`.toThrowError()\` accepts a single argument, so the expected message passed as the second argument is not checked. Please assert the error message separately. See: https://vitest.dev/api/expect.html#tothrowerror
+expect(() => {}, 'context').toThrowError(TypeError, 'foo');`,
     },
     {
       description: 'should add a TODO for toHaveSpyInteractions',
