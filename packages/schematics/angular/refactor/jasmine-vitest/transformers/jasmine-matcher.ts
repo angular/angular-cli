@@ -317,7 +317,8 @@ export function transformExpectAsync(
     if (matcherName === 'toBeRejectedWithError' && matcherCall.arguments.length === 2) {
       const category = 'toThrowError-with-message';
       reporter.recordTodo(category, sourceFile, node);
-      addTodoComment(node, category);
+      // The node may have been created by a previous transformer, in which case it has no parent.
+      addTodoComment(ts.getOriginalNode(node), category);
     }
 
     const newExpectCall = createExpectCallExpression([expectCall.arguments[0]]);

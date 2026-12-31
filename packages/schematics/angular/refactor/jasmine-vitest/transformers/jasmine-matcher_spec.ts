@@ -196,6 +196,14 @@ expect(() => {}).toThrowError(TypeError, 'foo');`,
 expect(() => {}).not.toThrowError(TypeError, /foo/);`,
     },
     {
+      description:
+        'should add a TODO for toThrowError with an error type and a message after withContext',
+      input: `expect(() => {}).withContext('context').toThrowError(TypeError, 'foo');`,
+      // eslint-disable-next-line max-len
+      expected: `// TODO: vitest-migration: Vitest's \`.toThrowError()\` accepts a single argument, so the expected message passed as the second argument is not checked. Please assert the error message separately. See: https://vitest.dev/api/expect.html#tothrowerror
+expect(() => {}, 'context').toThrowError(TypeError, 'foo');`,
+    },
+    {
       description: 'should add a TODO for toHaveSpyInteractions',
       input: `expect(mySpyObj).toHaveSpyInteractions();`,
       // eslint-disable-next-line max-len
