@@ -8,6 +8,8 @@
 
 import type {
   BuildFailure,
+  BuildOptions,
+  BuildResult,
   Loader,
   Metafile,
   OnStartResult,
@@ -30,6 +32,7 @@ import {
 } from '../../../utils/profiling';
 import { AngularHostOptions } from '../../angular/angular-host';
 import { AngularCompilation, DiagnosticModes } from '../../angular/compilation';
+import { transformAngularCode } from '../../angular/transformers/transform';
 import { JavaScriptTransformer } from '../../javascript-transformer';
 import { LoadResultCache, createCachedLoad } from '../load-result-cache';
 import { AngularCompilationContext, PrimaryCompilationContext } from './compilation-state';
@@ -153,6 +156,13 @@ export function createCompilerPlugin(
       // To fully invalidate files, track resource referenced files and their referencing source
       const referencedFileTracker = new FileReferenceTracker();
 
+      // esbuild reports the resolved input path even when a worker loads a replacement.
+      const getWorkerInputPath = (input: string) => {
+        const file = path.join(build.initialOptions.absWorkingDir ?? '', input);
+
+        return pluginOptions.fileReplacements?.[file] ?? file;
+      };
+
       // eslint-disable-next-line max-lines-per-function
       build.onStart(async () => {
         hasCompilationErrors = true;
@@ -197,6 +207,14 @@ export function createCompilerPlugin(
         if (compilation.update && pluginOptions.sourceFileCache?.modifiedFiles.size) {
           await compilation.update(modifiedFiles ?? pluginOptions.sourceFileCache.modifiedFiles);
         }
+
+        // The compiler's synchronous worker callback cannot run esbuild plugins. When file
+        // replacements are configured, collect worker requests and bundle them after emit.
+        const pendingWorkers = pluginOptions.fileReplacements && new Map<string, Set<string>>();
+        const workerBundles = new Map<
+          string,
+          BuildResult<{ write: false; metafile: true }> | BuildFailure
+        >();
 
         // Create Angular compiler host options
         const hostOptions: AngularHostOptions = {
@@ -264,9 +282,27 @@ export function createCompilerPlugin(
           },
           processWebWorker(workerFile, containingFile) {
             const fullWorkerPath = path.join(path.dirname(containingFile), workerFile);
-            // The synchronous API must be used due to this callback being invoked from the
-            // synchronous post-emit Angular source transform (`transformAngularCode`).
-            const workerResult = bundleWebWorker(build, pluginOptions, fullWorkerPath);
+            let workerResult = workerBundles.get(fullWorkerPath);
+            if (!workerResult) {
+              if (pendingWorkers) {
+                let requests = pendingWorkers.get(containingFile);
+                if (!requests) {
+                  requests = new Set();
+                  pendingWorkers.set(containingFile, requests);
+                }
+                requests.add(fullWorkerPath);
+
+                return workerFile;
+              }
+
+              try {
+                workerResult = build.esbuild.buildSync(
+                  createWorkerOptions(build, pluginOptions, fullWorkerPath),
+                );
+              } catch (error) {
+                workerResult = getWorkerBuildFailure(error);
+              }
+            }
 
             (result.warnings ??= []).push(...workerResult.warnings);
             if (workerResult.errors.length > 0) {
@@ -277,7 +313,7 @@ export function createCompilerPlugin(
                 workerResult.errors
                   .map((error) => error.location?.file)
                   .filter((file): file is string => !!file)
-                  .map((file) => path.join(build.initialOptions.absWorkingDir ?? '', file)),
+                  .map(getWorkerInputPath),
               );
               additionalResults.set(fullWorkerPath, { errors: result.errors });
 
@@ -293,9 +329,7 @@ export function createCompilerPlugin(
 
             referencedFileTracker.add(
               containingFile,
-              Object.keys(workerResult.metafile.inputs).map((input) =>
-                path.join(build.initialOptions.absWorkingDir ?? '', input),
-              ),
+              Object.keys(workerResult.metafile.inputs).map(getWorkerInputPath),
             );
 
             // Return bundled worker file entry name to be used in the built output
@@ -388,7 +422,27 @@ export function createCompilerPlugin(
           try {
             await profileAsync('NG_EMIT_TS', async () => {
               for (const { filename, contents } of await compilation.emitAffectedFiles()) {
-                typeScriptFileCache.set(path.normalize(filename), contents);
+                const requests = pendingWorkers?.get(filename);
+                if (!requests) {
+                  typeScriptFileCache.set(path.normalize(filename), contents);
+                  continue;
+                }
+
+                for (const workerFile of requests) {
+                  if (!workerBundles.has(workerFile)) {
+                    const options = createWorkerOptions(build, pluginOptions, workerFile);
+                    const bundle = await build.esbuild.build(options).catch(getWorkerBuildFailure);
+                    workerBundles.set(workerFile, bundle);
+                  }
+                }
+
+                // Revisit only files containing workers, preserving the original source maps.
+                const transformed = transformAngularCode(filename, contents, {
+                  processWebWorker: hostOptions.processWebWorker,
+                  isJavaScript: pluginOptions.jit || useTypeScriptTranspilation,
+                  sourcemap: !!pluginOptions.sourcemap,
+                });
+                typeScriptFileCache.set(path.normalize(filename), transformed);
               }
             });
           } catch (error) {
@@ -727,34 +781,67 @@ async function bundleExternalStylesheet(
   }
 }
 
-function bundleWebWorker(
+function createWorkerOptions(
   build: PluginBuild,
   pluginOptions: CompilerPluginOptions,
   workerFile: string,
 ) {
-  try {
-    return build.esbuild.buildSync({
-      ...build.initialOptions,
-      platform: 'browser',
-      write: false,
-      bundle: true,
-      metafile: true,
-      format: 'esm',
-      entryNames: 'worker-[hash]',
-      chunkNames: 'worker-chunk-[hash]',
-      entryPoints: [workerFile],
-      sourcemap: pluginOptions.sourcemap,
-      // Zone.js is not used in Web workers so no need to disable
-      supported: undefined,
-      // Plugins are not supported in sync esbuild calls
-      plugins: undefined,
-    });
-  } catch (error) {
-    if (error && typeof error === 'object' && 'errors' in error && 'warnings' in error) {
-      return error as BuildFailure;
-    }
-    throw error;
+  const { fileReplacements } = pluginOptions;
+
+  return {
+    ...build.initialOptions,
+    platform: 'browser',
+    write: false,
+    bundle: true,
+    metafile: true,
+    format: 'esm',
+    entryNames: 'worker-[hash]',
+    chunkNames: 'worker-chunk-[hash]',
+    entryPoints: [workerFile],
+    sourcemap: pluginOptions.sourcemap,
+    // Zone.js is not used in Web workers so no need to disable
+    supported: undefined,
+    // Do not run application plugins (including the Angular compiler) in workers.
+    plugins: fileReplacements ? [createWorkerFileReplacementsPlugin(fileReplacements)] : undefined,
+  } satisfies BuildOptions;
+}
+
+function getWorkerBuildFailure(error: unknown): BuildFailure {
+  if (error && typeof error === 'object' && 'errors' in error && 'warnings' in error) {
+    return error as BuildFailure;
   }
+  throw error;
+}
+
+function createWorkerFileReplacementsPlugin(fileReplacements: Record<string, string>): Plugin {
+  // Match resolved files in esbuild so only replacements cross the plugin boundary.
+  const targets = Object.keys(fileReplacements).map((file) =>
+    file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+  );
+  const filter = new RegExp(`^(?:${targets.join('|')})$`);
+
+  return {
+    name: 'angular-worker-file-replacements',
+    setup(build) {
+      build.onLoad({ filter, namespace: 'file' }, async (args) => {
+        const replacement = fileReplacements[path.normalize(args.path)];
+        if (!replacement) {
+          return;
+        }
+
+        const extension = path.extname(replacement);
+
+        return {
+          contents: await readFile(replacement),
+          loader:
+            build.initialOptions.loader?.[extension] ??
+            (extension.replace(/^\.[cm]?/, '') as Loader),
+          resolveDir: path.dirname(replacement),
+          watchFiles: [replacement],
+        };
+      });
+    },
+  };
 }
 
 function createMissingFileDiagnostic(
