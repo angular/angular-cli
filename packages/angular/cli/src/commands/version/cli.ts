@@ -106,6 +106,10 @@ export default class VersionCommandModule
 
     logger.info([ASCII_ART, header, packageTable].join('\n\n'));
 
+    if (!this.context.workspace) {
+      logger.info('Running outside an Angular workspace.');
+    }
+
     if (unsupportedNodeVersion) {
       logger.warn(
         `Warning: The current version of Node (${nodeVersion}) is not supported by Angular.`,
