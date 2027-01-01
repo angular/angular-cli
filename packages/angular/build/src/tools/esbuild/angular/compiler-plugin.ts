@@ -170,7 +170,7 @@ export function createCompilerPlugin(
       // The compiler's synchronous worker callback cannot run esbuild plugins. On-demand
       // transforms also defer bundling so worker diagnostics can be returned from onLoad.
       const pendingWorkers =
-        (workerPlugins || compilation?.transformFile) && new Map<string, Set<string>>();
+        workerPlugins || compilation?.transformFile ? new Map<string, Set<string>>() : undefined;
       let transformWorkers: (
         filename: string,
         contents: string,
@@ -204,7 +204,7 @@ export function createCompilerPlugin(
         }
 
         angularCompilationContext.markAsInProgress();
-        const compilation = angularCompilationContext.compilation;
+        const primaryCompilation = angularCompilationContext.compilation;
 
         // Reset debug performance tracking
         resetCumulativeDurations();
@@ -226,8 +226,10 @@ export function createCompilerPlugin(
           modifiedFiles.forEach((file) => additionalResults.delete(file));
         }
 
-        if (compilation.update && pluginOptions.sourceFileCache?.modifiedFiles.size) {
-          await compilation.update(modifiedFiles ?? pluginOptions.sourceFileCache.modifiedFiles);
+        if (primaryCompilation.update && pluginOptions.sourceFileCache?.modifiedFiles.size) {
+          await primaryCompilation.update(
+            modifiedFiles ?? pluginOptions.sourceFileCache.modifiedFiles,
+          );
         }
 
         pendingWorkers?.clear();
@@ -328,7 +330,7 @@ export function createCompilerPlugin(
 
             (diagnostics.warnings ??= []).push(...workerResult.warnings);
             if (workerResult.errors.length > 0) {
-              if (compilation.transformFile) {
+              if (primaryCompilation.transformFile) {
                 // Report failures from this load without replaying them before the next load.
                 (diagnostics.errors ??= []).push(...workerResult.errors);
                 additionalResults.delete(fullWorkerPath);
@@ -413,7 +415,7 @@ export function createCompilerPlugin(
         let referencedFiles;
         let externalStylesheets;
         try {
-          const initializationResult = await compilation.initialize(
+          const initializationResult = await primaryCompilation.initialize(
             pluginOptions.tsconfig,
             hostOptions,
             {
@@ -480,10 +482,10 @@ export function createCompilerPlugin(
         }
 
         // Update TypeScript file output cache for all affected files if not using on-demand transforms
-        if (!compilation.transformFile) {
+        if (!primaryCompilation.transformFile) {
           try {
             await profileAsync('NG_EMIT_TS', async () => {
-              for (const { filename, contents } of await compilation.emitAffectedFiles()) {
+              for (const { filename, contents } of await primaryCompilation.emitAffectedFiles()) {
                 const normalizedFile = path.normalize(filename);
                 const requests = pendingWorkers?.get(normalizedFile);
                 typeScriptFileCache.set(
@@ -510,7 +512,7 @@ export function createCompilerPlugin(
           const diagnosticModes = useTypeChecking
             ? DiagnosticModes.All
             : DiagnosticModes.All & ~DiagnosticModes.Semantic;
-          diagnosticsPromise = compilation.diagnoseFiles(diagnosticModes).catch((error) => ({
+          diagnosticsPromise = primaryCompilation.diagnoseFiles(diagnosticModes).catch((error) => ({
             errors: [
               {
                 text: 'Angular compilation diagnostics failed.',
@@ -534,7 +536,7 @@ export function createCompilerPlugin(
 
         // Store referenced files for updated file watching if enabled
         if (pluginOptions.sourceFileCache) {
-          pluginOptions.sourceFileCache.referencedFiles = compilation.transformFile
+          pluginOptions.sourceFileCache.referencedFiles = primaryCompilation.transformFile
             ? referencedFiles
             : [...referencedFiles, ...referencedFileTracker.referencedFiles];
         }
