@@ -17,7 +17,7 @@ import { SourceFileCache } from '../../tools/esbuild/angular/source-file-cache';
 import { generateBudgetStats } from '../../tools/esbuild/budget-stats';
 import { BundleContextResult, BundlerContext } from '../../tools/esbuild/bundler-context';
 import { ExecutionResult, RebuildState } from '../../tools/esbuild/bundler-execution-result';
-import { BuildOutputFileType } from '../../tools/esbuild/bundler-files';
+import { type BuildOutputFile, BuildOutputFileType } from '../../tools/esbuild/bundler-files';
 import { checkCommonJSModules } from '../../tools/esbuild/commonjs-checker';
 import { LOCALE_DATA_BASE_MODULE } from '../../tools/esbuild/i18n-locale-plugin';
 import { extractLicenses } from '../../tools/esbuild/license-extractor';
@@ -241,6 +241,16 @@ export async function executeBuild(
       executionResult.addErrors(bundlingResult.errors);
 
       return executionResult;
+    }
+
+    if (rebuildState && options.externalRuntimeStyles) {
+      // The cached TypeScript bundle can still contain the original component stylesheets.
+      // Keep the last output, as in previousOutputInfo, before comparing incremental changes.
+      const latestFiles = new Map<string, BuildOutputFile>();
+      for (const file of bundlingResult.outputFiles) {
+        latestFiles.set(`${file.type}:${file.path}`, file);
+      }
+      bundlingResult.outputFiles = [...latestFiles.values()];
     }
 
     // Optimize chunks if enabled and threshold is met.
