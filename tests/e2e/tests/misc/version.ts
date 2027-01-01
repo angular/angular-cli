@@ -5,8 +5,7 @@ import { ng } from '../../utils/process';
 export default async function () {
   const { stdout: commandOutput } = await ng('version');
 
-  const outsideWorkspace = /outside an Angular workspace/;
-  assert.doesNotMatch(commandOutput, outsideWorkspace);
+  assert.doesNotMatch(commandOutput, /outside an Angular workspace/);
 
   if (commandOutput.includes(process.versions.node + ' (Unsupported)')) {
     throw new Error('Node version should not show unsupported entry');
@@ -16,7 +15,9 @@ export default async function () {
     throw new Error('Node support warning should not be shown');
   }
 
-  // doesn't fail on a project with missing angular.json
+  // Separate the notice by exactly one blank line, with or without a package table.
+  const outsideWorkspace = /\S\n\nRunning outside an Angular workspace\.\n$/;
+
   await deleteFile('angular.json');
   assert.match((await ng('version')).stdout, outsideWorkspace);
 
