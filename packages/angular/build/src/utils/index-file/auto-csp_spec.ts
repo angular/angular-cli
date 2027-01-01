@@ -140,6 +140,33 @@ describe('auto-csp', () => {
     expect(result).toContain(`'./%3C/script%3E'`);
   });
 
+  it('should not encode already encoded characters in script URLs again', async () => {
+    const result = await autoCsp(`
+      <html>
+        <head>
+        </head>
+        <body>
+          <script src="https://example.com/js?libraries=places%2Cmarker"></script>
+          <script src="/my%20app.js"></script>
+          <script src="/a b%2520c.js"></script>
+          <script src="/100%.js"></script>
+          <script src="/%27%3C/script%3E"></script>
+        </body>
+      </html>
+    `);
+
+    const csps = getCsps(result);
+    expect(csps).toHaveSize(1);
+    expect(csps[0]).toMatch(CSP_SINGLE_HASH_REGEX);
+    expect(result).toContain(`'https://example.com/js?libraries=places%2Cmarker'`);
+    expect(result).toContain(`'/my%20app.js'`);
+    expect(result).toContain(`'/a%20b%2520c.js'`);
+    // A `%` which does not start an encoded character is still encoded.
+    expect(result).toContain(`'/100%25.js'`);
+    // Encoded quotes and tags stay encoded.
+    expect(result).toContain(`'/%27%3C/script%3E'`);
+  });
+
   it('should rewrite all script tags', async () => {
     const result = await autoCsp(`
       <html>
