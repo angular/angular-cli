@@ -6,7 +6,8 @@
  * found in the LICENSE file at https://angular.dev/license
  */
 
-import { buildApplication } from '../../index';
+import { readdirSync } from 'node:fs';
+import { type ApplicationBuilderOptions, buildApplication } from '../../index';
 import { APPLICATION_BUILDER_INFO, BASE_OPTIONS, describeBuilder } from '../setup';
 
 /**
@@ -140,3 +141,49 @@ describeBuilder(buildApplication, APPLICATION_BUILDER_INFO, (harness) => {
     });
   });
 });
+
+describeBuilder<ApplicationBuilderOptions>(
+  (options, context) => {
+    const externalOptions = { ...options, externalRuntimeStyles: true };
+
+    return buildApplication(externalOptions, context);
+  },
+  APPLICATION_BUILDER_INFO,
+  (harness) => {
+    it('keeps the latest external component styles when only one stylesheet changes', async () => {
+      harness.useTarget('build', { ...BASE_OPTIONS, watch: true });
+
+      await harness.modifyFile('src/app/app.component.ts', (content) =>
+        content.replace("'./app.component.css'", "'./a.css', './b.css'"),
+      );
+      await harness.writeFile('src/app/a.css', '.a { color: red; }');
+      await harness.writeFile('src/app/b.css', '.b { color: red; }');
+
+      const readStyles = () =>
+        readdirSync(harness.resolvePath('dist/browser'))
+          .filter((name) => name.endsWith('.css'))
+          .map((name) => harness.readFile('dist/browser/' + name))
+          .join('\n');
+
+      await harness.executeWithCases([
+        async ({ result }) => {
+          expect(result?.success).toBeTrue();
+          expect(readStyles()).toContain('color: red');
+          await harness.writeFile('src/app/b.css', '.b { color: blue; }');
+        },
+        async ({ result }) => {
+          expect(result?.success).toBeTrue();
+          expect(readStyles()).toContain('color: blue');
+          await harness.writeFile('src/app/a.css', '.a { color: green; }');
+        },
+        ({ result }) => {
+          expect(result?.success).toBeTrue();
+          const styles = readStyles();
+          expect(styles).toContain('color: green');
+          expect(styles).toContain('color: blue');
+          expect(styles).not.toContain('color: red');
+        },
+      ]);
+    });
+  },
+);
