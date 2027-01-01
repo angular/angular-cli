@@ -24,7 +24,8 @@ const ANGULAR_BUILD_NAMESPACE = Buffer.from('6f9619ff8b86d011b42d00cf4fc964ff', 
  * (https://github.com/tc39/ecma426/blob/main/proposals/debug-id.md) so that the
  * produced artifacts are stable across builds with the same source content.
  *
- * @param name Bytes that uniquely identify the artifact (typically the source map content).
+ * @param name Bytes that uniquely identify the artifact (typically the JavaScript or source
+ *   map content).
  * @returns A canonical UUIDv5 string (lowercase, hyphenated).
  */
 export function generateDebugId(name: string | Uint8Array): string {
@@ -67,6 +68,21 @@ export function injectDebugIdIntoJs(text: string, id: string): string {
 
   // No source map reference; append at the very end on its own line.
   return text.endsWith('\n') ? `${text}${comment}\n` : `${text}\n${comment}\n`;
+}
+
+/**
+ * Extracts the trailing `//# debugId=<uuid>` comment value from the given JavaScript text.
+ *
+ * Uses the same anchored match as `injectDebugIdIntoJs`, so a `//# debugId=`
+ * line inside a string or template literal is not treated as the file's Debug ID.
+ *
+ * @param text JavaScript file contents.
+ * @returns The existing Debug ID, or `undefined` when the file has no Debug ID comment.
+ */
+export function extractDebugIdFromJs(text: string): string | undefined {
+  const match = DEBUG_ID_COMMENT.exec(text);
+
+  return match ? match[1].replace(/^\n\/\/# debugId=/, '') : undefined;
 }
 
 /**

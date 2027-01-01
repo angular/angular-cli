@@ -7,6 +7,7 @@
  */
 
 import {
+  extractDebugIdFromJs,
   generateDebugId,
   injectDebugIdIntoJs,
   injectDebugIdIntoSourceMap,
@@ -74,6 +75,29 @@ describe('debug-id', () => {
           `//# debugId=${id}\n` +
           '//# sourceMappingURL=foo.js.map\n',
       );
+    });
+  });
+
+  describe('extractDebugIdFromJs', () => {
+    const id = '11111111-2222-5333-9444-555555555555';
+
+    it('extracts the trailing debugId comment value', () => {
+      const injected = injectDebugIdIntoJs(
+        'console.log(1);\n//# sourceMappingURL=foo.js.map\n',
+        id,
+      );
+      expect(extractDebugIdFromJs(injected)).toBe(id);
+    });
+
+    it('returns undefined when there is no debugId comment', () => {
+      const text = 'console.log(1);\n//# sourceMappingURL=foo.js.map\n';
+      expect(extractDebugIdFromJs(text)).toBeUndefined();
+    });
+
+    it('ignores a debugId comment inside a string or template literal', () => {
+      const text =
+        'const t = `\n//# debugId=00000000-0000-5000-8000-000000000000\n`;\n//# sourceMappingURL=foo.js.map\n';
+      expect(extractDebugIdFromJs(text)).toBeUndefined();
     });
   });
 
