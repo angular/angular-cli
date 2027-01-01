@@ -6,7 +6,7 @@
  * found in the LICENSE file at https://angular.dev/license
  */
 
-import { build } from 'esbuild';
+import { type BuildOptions, build } from 'esbuild';
 import assert from 'node:assert';
 import { appendFile, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -53,7 +53,7 @@ describe('createCompilerPlugin', () => {
     await rm(root, { force: true, recursive: true });
   });
 
-  function bundle(fileReplacements: Record<string, string>) {
+  function bundle(fileReplacements: Record<string, string>, loader?: BuildOptions['loader']) {
     const plugin = createCompilerPlugin(
       {
         tsconfig: join(root, 'tsconfig.json'),
@@ -73,6 +73,7 @@ describe('createCompilerPlugin', () => {
       bundle: true,
       write: false,
       format: 'esm',
+      loader,
       outdir: join(root, 'out'),
       plugins: [plugin],
       logLevel: 'silent',
@@ -104,6 +105,38 @@ describe('createCompilerPlugin', () => {
     }
     expect(sourceFileCache.referencedFiles).toContain(replacement);
     expect(sourceFileCache.referencedFiles).not.toContain(original);
+  });
+
+  it('selects the worker loader from the replacement file extension', async () => {
+    const original = join(root, 'environment.ts');
+    const replacement = join(root, 'alternate.css');
+    await writeFile(original, "console.log('development');");
+    await writeFile(replacement, '.production { color: blue; }');
+
+    const { outputFiles } = await bundle({ [original]: replacement });
+    const css = outputFiles.find((file) => file.path.endsWith('.css'));
+    assert(css, 'Expected a bundled stylesheet');
+    expect(css.text).toContain('.production');
+    expect(sourceFileCache.referencedFiles).toContain(replacement);
+    expect(sourceFileCache.referencedFiles).not.toContain(original);
+  });
+
+  it('uses the longest matching loader extension for worker replacements', async () => {
+    const original = join(root, 'payload.json');
+    const replacement = join(root, 'payload.prod.raw.json');
+    await writeFile(
+      join(root, 'worker.ts'),
+      "import data from './payload.json'; console.log(data);",
+    );
+    await writeFile(original, '"original"');
+    await writeFile(replacement, 'plain text payload');
+
+    const { outputFiles } = await bundle(
+      { [original]: replacement },
+      { '.json': 'json', '.raw.json': 'text' },
+    );
+    const worker = outputFiles.find((file) => basename(file.path).startsWith('worker-'));
+    expect(worker?.text).toContain('plain text payload');
   });
 
   it('reports worker errors and preserves watch files during on-demand transforms', async () => {

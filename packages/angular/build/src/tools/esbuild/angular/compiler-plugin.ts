@@ -885,6 +885,34 @@ function getWorkerFileKey(file: string): string {
   return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
 }
 
+// esbuild's default loader uses the original path, which can have a different extension.
+const WORKER_REPLACEMENT_LOADERS = new Map<string, Loader>([
+  ['.js', 'js'],
+  ['.jsx', 'jsx'],
+  ['.ts', 'ts'],
+  ['.tsx', 'tsx'],
+  ['.json', 'json'],
+  ['.css', 'css'],
+  ['.txt', 'text'],
+]);
+
+function getWorkerReplacementLoader(file: string, loaders: BuildOptions['loader']): Loader {
+  if (loaders) {
+    // Like esbuild, prefer the longest configured suffix (e.g. .raw.json over .json).
+    const name = path.basename(file);
+    for (let dot = name.indexOf('.'); dot !== -1; dot = name.indexOf('.', dot + 1)) {
+      const loader = loaders[name.slice(dot)];
+      if (loader) {
+        return loader;
+      }
+    }
+  }
+
+  const extension = path.extname(file).replace(/^\.[cm]([jt]sx?)$/, '.$1');
+
+  return WORKER_REPLACEMENT_LOADERS.get(extension) ?? 'default';
+}
+
 function createWorkerFileReplacementsPlugin(fileReplacements: ReadonlyMap<string, string>): Plugin {
   // Filter by filename to avoid calling into JavaScript for every file with the same extension.
   // Check the full normalized path in onLoad to distinguish files in different directories.
@@ -905,13 +933,9 @@ function createWorkerFileReplacementsPlugin(fileReplacements: ReadonlyMap<string
           return;
         }
 
-        const extension = path.extname(replacement);
-
         return {
           contents: await readFile(replacement),
-          loader:
-            build.initialOptions.loader?.[extension] ??
-            (extension.replace(/^\.[cm]?/, '') as Loader),
+          loader: getWorkerReplacementLoader(replacement, build.initialOptions.loader),
           resolveDir: path.dirname(replacement),
           watchFiles: [replacement],
         };
