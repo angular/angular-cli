@@ -8,7 +8,7 @@
 
 import { build } from 'esbuild';
 import assert from 'node:assert';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { AngularHostOptions } from '../../angular/angular-host';
 import { AngularCompilation } from '../../angular/compilation';
@@ -43,7 +43,7 @@ describe('createCompilerPlugin', () => {
   beforeEach(async () => {
     const baseTmpDir = process.env['TEST_TMPDIR'];
     assert(baseTmpDir, 'TEST_TMPDIR is not set');
-    root = await mkdtemp(join(baseTmpDir, 'angular-cli-compiler-plugin-'));
+    root = await realpath(await mkdtemp(join(baseTmpDir, 'angular-cli-compiler-plugin-')));
     sourceFileCache = new SourceFileCache();
     await writeFile(join(root, 'main.ts'), "new Worker(new URL('./worker', import.meta.url));");
     await writeFile(join(root, 'worker.ts'), "import './environment';");
