@@ -8,7 +8,7 @@
 
 import { build } from 'esbuild';
 import assert from 'node:assert';
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { AngularHostOptions } from '../../angular/angular-host';
 import { AngularCompilation } from '../../angular/compilation';
@@ -53,7 +53,7 @@ describe('createCompilerPlugin', () => {
     await rm(root, { force: true, recursive: true });
   });
 
-  function bundle(fileReplacements?: Record<string, string>) {
+  function bundle(fileReplacements: Record<string, string>) {
     const plugin = createCompilerPlugin(
       {
         tsconfig: join(root, 'tsconfig.json'),
@@ -79,27 +79,37 @@ describe('createCompilerPlugin', () => {
     });
   }
 
-  it('bundles workers with file replacements during on-demand transforms', async () => {
+  it('applies file replacements to multiple workers in one on-demand transform', async () => {
     const original = join(root, 'environment.ts');
     const replacement = join(root, 'production.ts');
+    await appendFile(join(root, 'main.ts'), "\nnew Worker(new URL('./other', import.meta.url));");
+    await writeFile(join(root, 'other.ts'), "import './environment'; console.log('other worker');");
     await writeFile(original, "console.log('development');");
     await writeFile(replacement, "console.log('production');");
 
-    const { outputFiles } = await bundle({ [original]: replacement });
-    const worker = outputFiles.find((file) => basename(file.path).startsWith('worker-'));
-    assert(worker, 'Expected a bundled worker');
-    expect(worker.text).toContain('production');
-    expect(worker.text).not.toContain('development');
-    expect(outputFiles.find((file) => basename(file.path) === 'main.js')?.text).toContain(
-      basename(worker.path),
-    );
+    // Use an equivalent path that differs from the one resolved by esbuild.
+    const target =
+      process.platform === 'win32'
+        ? `${root.toLowerCase().replaceAll('\\', '/')}/ENVIRONMENT.ts`
+        : `${root}/./environment.ts`;
+    const { outputFiles } = await bundle({ [target]: replacement });
+    const main = outputFiles.find((file) => basename(file.path) === 'main.js');
+    const workers = outputFiles.filter((file) => basename(file.path).startsWith('worker-'));
+    expect(workers).toHaveSize(2);
+    expect(new Set(workers.map((worker) => worker.path))).toHaveSize(2);
+    for (const worker of workers) {
+      expect(worker.text).toContain('production');
+      expect(worker.text).not.toContain('development');
+      expect(main?.text).toContain(basename(worker.path));
+    }
     expect(sourceFileCache.referencedFiles).toContain(replacement);
+    expect(sourceFileCache.referencedFiles).not.toContain(original);
   });
 
   it('reports worker errors and preserves watch files during on-demand transforms', async () => {
     await writeFile(join(root, 'environment.ts'), 'export const value = ;');
 
-    await expectAsync(bundle()).toBeRejectedWithError(/environment\.ts/);
+    await expectAsync(bundle({})).toBeRejectedWithError(/environment\.ts/);
     expect(sourceFileCache.referencedFiles).toContain(join(root, 'dependency.ts'));
   });
 });

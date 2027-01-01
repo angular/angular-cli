@@ -158,11 +158,19 @@ export function createCompilerPlugin(
       // To fully invalidate files, track resource referenced files and their referencing source
       const referencedFileTracker = new FileReferenceTracker();
 
+      // Use the same lookup for the worker loader and its watch dependencies.
+      const workerReplacements = new Map<string, string>();
+      for (const [file, replacement] of Object.entries(pluginOptions.fileReplacements ?? {})) {
+        workerReplacements.set(getWorkerFileKey(file), replacement);
+      }
+      const workerPlugins = workerReplacements.size
+        ? [createWorkerFileReplacementsPlugin(workerReplacements)]
+        : undefined;
+
       // The compiler's synchronous worker callback cannot run esbuild plugins. On-demand
       // transforms also defer bundling so worker diagnostics can be returned from onLoad.
       const pendingWorkers =
-        (pluginOptions.fileReplacements || compilation?.transformFile) &&
-        new Map<string, Set<string>>();
+        (workerPlugins || compilation?.transformFile) && new Map<string, Set<string>>();
       let transformWorkers: (
         filename: string,
         contents: string,
@@ -174,7 +182,7 @@ export function createCompilerPlugin(
       const getWorkerInputPath = (input: string) => {
         const file = path.resolve(build.initialOptions.absWorkingDir ?? '', input);
 
-        return pluginOptions.fileReplacements?.[file] ?? file;
+        return workerReplacements.get(getWorkerFileKey(file)) ?? file;
       };
 
       // eslint-disable-next-line max-lines-per-function
@@ -367,17 +375,24 @@ export function createCompilerPlugin(
 
         transformWorkers = async (filename, contents, requests, diagnostics) => {
           const bundles = new Map<string, WorkerBundle>();
-          for (const request of requests) {
-            const workerFile = path.join(path.dirname(filename), request);
-            let bundle = workerBundles.get(workerFile);
-            if (!bundle) {
-              const options = createWorkerOptions(build, pluginOptions, workerFile);
-              // Concurrent transforms can reference the same worker.
-              bundle = build.esbuild.build(options).catch(getWorkerBuildFailure);
-              workerBundles.set(workerFile, bundle);
-            }
-            bundles.set(request, await bundle);
-          }
+          await Promise.all(
+            Array.from(requests, async (request) => {
+              const workerFile = path.join(path.dirname(filename), request);
+              let bundle = workerBundles.get(workerFile);
+              if (!bundle) {
+                const options = createWorkerOptions(
+                  build,
+                  pluginOptions,
+                  workerFile,
+                  workerPlugins,
+                );
+                // Concurrent transforms can reference the same worker.
+                bundle = build.esbuild.build(options).catch(getWorkerBuildFailure);
+                workerBundles.set(workerFile, bundle);
+              }
+              bundles.set(request, await bundle);
+            }),
+          );
 
           // Revisit only files containing workers, preserving the original source maps.
           return transformAngularCode(filename, contents, {
@@ -837,9 +852,8 @@ function createWorkerOptions(
   build: PluginBuild,
   pluginOptions: CompilerPluginOptions,
   workerFile: string,
+  plugins?: Plugin[],
 ) {
-  const { fileReplacements } = pluginOptions;
-
   return {
     ...build.initialOptions,
     platform: 'browser',
@@ -854,7 +868,7 @@ function createWorkerOptions(
     // Zone.js is not used in Web workers so no need to disable
     supported: undefined,
     // Do not run application plugins (including the Angular compiler) in workers.
-    plugins: fileReplacements ? [createWorkerFileReplacementsPlugin(fileReplacements)] : undefined,
+    plugins,
   } satisfies BuildOptions;
 }
 
@@ -865,18 +879,28 @@ function getWorkerBuildFailure(error: unknown): BuildFailure {
   throw error;
 }
 
-function createWorkerFileReplacementsPlugin(fileReplacements: Record<string, string>): Plugin {
-  // Match resolved files in esbuild so only replacements cross the plugin boundary.
-  const targets = Object.keys(fileReplacements).map((file) =>
-    file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+function getWorkerFileKey(file: string): string {
+  const normalized = path.normalize(file);
+
+  return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+}
+
+function createWorkerFileReplacementsPlugin(fileReplacements: ReadonlyMap<string, string>): Plugin {
+  // Filter by filename to avoid calling into JavaScript for every file with the same extension.
+  // Check the full normalized path in onLoad to distinguish files in different directories.
+  const targets = Array.from(fileReplacements.keys(), (file) =>
+    path.basename(file).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
   );
-  const filter = new RegExp(`^(?:${targets.join('|')})$`);
+  const filter = new RegExp(
+    String.raw`[/\\](?:${targets.join('|')})$`,
+    process.platform === 'win32' ? 'i' : '',
+  );
 
   return {
     name: 'angular-worker-file-replacements',
     setup(build) {
       build.onLoad({ filter, namespace: 'file' }, async (args) => {
-        const replacement = fileReplacements[path.normalize(args.path)];
+        const replacement = fileReplacements.get(getWorkerFileKey(args.path));
         if (!replacement) {
           return;
         }
