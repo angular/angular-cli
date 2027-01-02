@@ -60,6 +60,91 @@ function unwrapExpression(expression: ts.Expression): ts.Expression {
 }
 
 /**
+ * Creates the statements that throw the argument of `.and.throwError(...)`.
+ * Jasmine wraps only a string in an `Error` and throws any other value as it is.
+ */
+function createThrowErrorStatements(
+  errorArg: ts.Expression | undefined,
+  sourceFile: ts.SourceFile,
+): ts.Statement[] {
+  if (!errorArg) {
+    return [ts.factory.createThrowStatement(createNewError())];
+  }
+
+  const value = unwrapExpression(errorArg);
+  if (ts.isNewExpression(value) || ts.isObjectLiteralExpression(value)) {
+    // A line break is not allowed after `throw`, so a value with a leading comment needs parentheses.
+    const hasLeadingComment = !!ts.getLeadingCommentRanges(sourceFile.text, errorArg.pos)?.length;
+
+    return [
+      ts.factory.createThrowStatement(
+        hasLeadingComment ? ts.factory.createParenthesizedExpression(errorArg) : errorArg,
+      ),
+    ];
+  }
+
+  if (
+    ts.isSpreadElement(value) ||
+    ts.isStringLiteralLike(value) ||
+    ts.isTemplateExpression(value) ||
+    (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.PlusToken)
+  ) {
+    return [ts.factory.createThrowStatement(createNewError(errorArg))];
+  }
+
+  // The type of the value is not known here, so the migrated code checks for a string.
+  const statements: ts.Statement[] = [];
+  let error: ts.Identifier;
+  let message: ts.Identifier;
+  if (ts.isIdentifier(value)) {
+    // Only one of the references is the original node, so that its comments are not repeated.
+    error = ts.factory.createIdentifier(value.text);
+    message = value;
+  } else {
+    // Use a variable so that the expression is evaluated only once per call.
+    error = ts.factory.createUniqueName(
+      'error',
+      ts.GeneratedIdentifierFlags.Optimistic | ts.GeneratedIdentifierFlags.FileLevel,
+    );
+    message = error;
+    statements.push(
+      ts.factory.createVariableStatement(
+        undefined,
+        ts.factory.createVariableDeclarationList(
+          [ts.factory.createVariableDeclaration(error, undefined, undefined, errorArg)],
+          ts.NodeFlags.Const,
+        ),
+      ),
+    );
+  }
+
+  statements.push(
+    ts.factory.createThrowStatement(
+      ts.factory.createConditionalExpression(
+        ts.factory.createStrictEquality(
+          ts.factory.createTypeOfExpression(error),
+          ts.factory.createStringLiteral('string', /* isSingleQuote */ true),
+        ),
+        undefined,
+        createNewError(message),
+        undefined,
+        error,
+      ),
+    ),
+  );
+
+  return statements;
+}
+
+function createNewError(message?: ts.Expression): ts.NewExpression {
+  return ts.factory.createNewExpression(
+    ts.factory.createIdentifier('Error'),
+    undefined,
+    message ? [message] : [],
+  );
+}
+
+/**
  * Returns the nearest ancestor of a node that is not a transparent wrapper.
  */
 function getUnwrappedParent(node: ts.Node): ts.Node | undefined {
@@ -334,23 +419,13 @@ function transformSpyStrategy(node: ts.CallExpression, refactorCtx: RefactorCont
             node,
             'Transformed `.and.throwError()` to `.mockImplementation()`.',
           );
-          const errorArg = node.arguments[0];
-          const throwStatement = ts.factory.createThrowStatement(
-            errorArg && ts.isNewExpression(errorArg)
-              ? errorArg
-              : ts.factory.createNewExpression(
-                  ts.factory.createIdentifier('Error'),
-                  undefined,
-                  errorArg ? [errorArg] : [],
-                ),
-          );
           const arrowFunction = ts.factory.createArrowFunction(
             undefined,
             undefined,
             [],
             undefined,
             ts.factory.createToken(ts.SyntaxKind.EqualsGreaterThanToken),
-            ts.factory.createBlock([throwStatement], true),
+            ts.factory.createBlock(createThrowErrorStatements(node.arguments[0], sourceFile), true),
           );
           const newExpression = createPropertyAccess(spyCall, 'mockImplementation');
 
