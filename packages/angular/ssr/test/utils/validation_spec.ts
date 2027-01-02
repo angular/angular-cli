@@ -293,6 +293,7 @@ describe('Validation Utils', () => {
         'http://example.com/public\\..\\admin',
         'http://example.com\\admin?/public',
         'http://example.com/admin//..',
+        'http://example.com/admin%2f..%2fpublic',
         'http://example.com/public/.\t./admin',
       ]) {
         expect(() => validateUrl(url, allowedHosts))
@@ -359,6 +360,22 @@ describe('Validation Utils', () => {
       }
     });
 
+    it('should return true for a dot segment next to an encoded separator or a semicolon', () => {
+      const urls = [
+        '/admin%2f..%2fpublic',
+        '/admin%2F%2e%2E/public',
+        '/admin/.%2fpublic',
+        '/admin%5c..%5cpublic',
+        '/admin/..;a=1/public',
+        '/search;q=a%2f..%2fb',
+        'http://example.com/admin%2f..%2fpublic',
+      ];
+
+      for (const url of urls) {
+        expect(hasBackslashOrDotSegment(url)).withContext(url).toBeTrue();
+      }
+    });
+
     it('should return true for an ASCII control character in the path or host', () => {
       const urls = [
         '/public/.\t./admin',
@@ -403,7 +420,16 @@ describe('Validation Utils', () => {
     });
 
     it('should return false for dots that are not a path segment', () => {
-      const urls = ['/public/admin', '/.well-known/security.txt', '/a/.../b', '/a/..b', '/a/b../c'];
+      const urls = [
+        '/public/admin',
+        '/.well-known/security.txt',
+        '/a/.../b',
+        '/a/..b',
+        '/a/b../c',
+        '/files/docs%2F2026%2Freport.pdf',
+        '/files/src%2F.gitignore',
+        '/search;q=.',
+      ];
 
       for (const url of urls) {
         expect(hasBackslashOrDotSegment(url)).withContext(url).toBeFalse();

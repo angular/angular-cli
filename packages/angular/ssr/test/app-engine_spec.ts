@@ -598,6 +598,7 @@ describe('AngularAppEngine', () => {
       for (const url of [
         'https://example.com/public\\..\\home',
         'https://example.com/home//..',
+        'https://example.com/home%2f..%2fpublic',
         'https://example.com/home#x/../public',
         'https://example.com/home//.. ',
       ]) {

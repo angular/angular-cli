@@ -272,6 +272,7 @@ describe('createWebRequestFromNodeRequest (HTTP/1.1)', () => {
         '/public\\..\\admin',
         '/admin//..',
         '/%2e%2e/admin',
+        '/admin%2f..%2fpublic',
         '/admin#x/../public',
       ]) {
         const nodeRequest = await extractNodeRequest(() => {

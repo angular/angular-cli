@@ -56,6 +56,8 @@ describe('CommonEngine', () => {
       '/public\\..\\admin',
       'http://localhost/admin//..',
       '/admin//..',
+      'http://localhost/admin%2f..%2fpublic',
+      '/admin%2f..%2fpublic',
       'http://localhost/public/.\t./admin',
       'http://localhost/admin#x/../public',
       '/admin#x/../public',
@@ -70,6 +72,18 @@ describe('CommonEngine', () => {
           Error,
           'URL must not contain a backslash or a dot segment in its host or path.',
         );
+    }
+
+    expect(bootstrap).not.toHaveBeenCalled();
+  });
+
+  it('should reject a protocol-relative URL', async () => {
+    const bootstrap = jasmine.createSpy('bootstrap');
+
+    for (const url of ['//example.com/admin', '///admin']) {
+      await expectAsync(commonEngine.render({ ...renderOptions, url, bootstrap }))
+        .withContext(url)
+        .toBeRejectedWithError(Error, 'URL must not be protocol-relative.');
     }
 
     expect(bootstrap).not.toHaveBeenCalled();
