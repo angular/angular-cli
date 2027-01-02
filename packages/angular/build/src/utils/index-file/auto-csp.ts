@@ -298,7 +298,10 @@ function createLoaderScript(srcList: SrcScriptTag[], enableTrustedTypes = false)
   const srcListFormatted = srcList
     .map((s) => {
       // URI encoding means value can't escape string, JS, or HTML context.
-      const srcAttr = encodeURI(s.src).replaceAll("'", "\\'");
+      // `encodeURI` also encodes the `%` of sequences that are already encoded, so restore those.
+      const srcAttr = encodeURI(s.src)
+        .replace(/%25([\da-f]{2})/gi, '%$1')
+        .replaceAll("'", "\\'");
       // 'module', a JS MIME type, or an empty string. A JS MIME type may carry
       // parameters after a ';', which isJavascriptMimeType() does not constrain,
       // so encode this the same way as integrity and crossOrigin below.
