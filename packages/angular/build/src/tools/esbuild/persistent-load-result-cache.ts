@@ -322,4 +322,8 @@ export class PersistentLoadResultCache implements LoadResultCache {
   get watchFiles(): ReadonlyArray<string> {
     return this.memoryCache.watchFiles;
   }
+
+  get watchDirs(): ReadonlyArray<string> {
+    return this.memoryCache.watchDirs;
+  }
 }

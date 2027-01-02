@@ -17,7 +17,7 @@ import {
   context,
 } from 'esbuild';
 import assert from 'node:assert';
-import { basename, extname, isAbsolute, join, normalize, relative } from 'node:path';
+import { basename, extname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import { SERVER_GENERATED_EXTERNALS } from '../../utils/server-rendering/manifest';
 import {
   type BuildOutputFile,
@@ -84,6 +84,7 @@ export class BundlerContext {
   #loadCacheKeys?: Set<string>;
   #invalidationEpoch = 0;
   readonly watchFiles = new Set<string>();
+  readonly #watchDirs = new Set<string>();
 
   constructor(
     private workspaceRoot: string,
@@ -248,6 +249,9 @@ export class BundlerContext {
               get watchFiles() {
                 return loadCache.watchFiles;
               },
+              get watchDirs() {
+                return loadCache.watchDirs;
+              },
             }
           : loadCache;
       this.#esbuildOptions = this.#optionsFactory(scopedLoadCache);
@@ -295,6 +299,7 @@ export class BundlerContext {
     // currently enabled with watch mode where watch files are needed.
     if (this.incremental) {
       this.watchFiles.clear();
+      this.#watchDirs.clear();
 
       // Add input files except virtual angular files which do not exist on disk
       for (const input of Object.keys(result.metafile.inputs)) {
@@ -322,6 +327,12 @@ export class BundlerContext {
                 );
               }
             }
+          }
+          // Directories are watched so that files added to them are reported
+          for (const dir of cachedLoad?.watchDirs ?? []) {
+            const normalizedDir = isAbsolute(dir) ? normalize(dir) : join(this.workspaceRoot, dir);
+            this.watchFiles.add(normalizedDir);
+            this.#watchDirs.add(normalizedDir);
           }
         }
       }
@@ -482,6 +493,12 @@ export class BundlerContext {
 
     const results = await Promise.all(Array.from(this.#loadCacheKeys, (key) => loadCache.get(key)));
     for (const cachedResult of results) {
+      for (const dir of cachedResult?.watchDirs ?? []) {
+        const normalizedDir = isAbsolute(dir) ? normalize(dir) : join(this.workspaceRoot, dir);
+        this.watchFiles.add(normalizedDir);
+        this.#watchDirs.add(normalizedDir);
+      }
+
       if (!cachedResult?.watchFiles) {
         continue;
       }
@@ -552,7 +569,24 @@ export class BundlerContext {
       }
     }
 
-    const invalid = !this.watchFiles.isDisjointFrom(candidateFiles);
+    let invalid = !this.watchFiles.isDisjointFrom(candidateFiles);
+
+    // A load result can depend on the contents of a directory (`watchDirs`), such as the
+    // content sources of Tailwind CSS. A file added to such a directory is not one of the
+    // previous watch files but still requires a rebuild.
+    if (!invalid && this.#watchDirs.size > 0) {
+      for (const file of candidateFiles) {
+        for (const dir of this.#watchDirs) {
+          if (file.startsWith(dir.endsWith(sep) ? dir : dir + sep)) {
+            invalid = true;
+            break;
+          }
+        }
+        if (invalid) {
+          break;
+        }
+      }
+    }
 
     if (invalid) {
       this.#invalidationEpoch++;
