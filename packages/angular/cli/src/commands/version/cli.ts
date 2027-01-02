@@ -21,8 +21,7 @@ const ASCII_ART = `
    / △ \\ | '_ \\ / _\` | | | | |/ _\` | '__|   | |   | |    | |
   / ___ \\| | | | (_| | |_| | | (_| | |      | |___| |___ | |
  /_/   \\_\\_| |_|\\__, |\\__,_|_|\\__,_|_|       \\____|_____|___|
-                |___/
-    `
+                |___/`
   .split('\n')
   .map((x) => colors.red(x))
   .join('\n');
@@ -102,9 +101,17 @@ export default class VersionCommandModule
       )
       .join('\n');
 
+    const sections = [ASCII_ART, header];
     const packageTable = this.formatPackageTable(packages);
+    if (packageTable) {
+      sections.push(packageTable);
+    }
 
-    logger.info([ASCII_ART, header, packageTable].join('\n\n'));
+    if (!this.context.workspace) {
+      sections.push('Running outside an Angular workspace.');
+    }
+
+    logger.info(sections.join('\n\n'));
 
     if (unsupportedNodeVersion) {
       logger.warn(
