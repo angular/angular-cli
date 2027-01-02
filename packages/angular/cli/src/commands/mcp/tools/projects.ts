@@ -630,7 +630,7 @@ async function createListProjectsHandler({ server, roots: configuredRoots }: Mcp
               ' could not be located in the current directory or any of its parent directories.',
           },
         ],
-        structuredContent: { workspaces: [] },
+        structuredContent: { workspaces: [], parsingErrors: [], versioningErrors: [] },
       };
     }
 
