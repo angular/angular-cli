@@ -53,7 +53,7 @@
     "terser": "5.51.4",
     "tinyglobby": "0.2.17",
     "tslib": "2.9.1",
-    "webpack": "5.113.0",
+    "webpack": "5.114.4",
     "webpack-dev-middleware": "8.8.0",
     "webpack-dev-server": "6.4.0",
     "webpack-merge": "6.0.1",
